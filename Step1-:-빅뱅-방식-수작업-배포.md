@@ -249,8 +249,8 @@
 
 | 구분 | 예상 시간 | 산정 근거 |
 |------|:---------:|----------|
-| 서비스 중단 | 0분 | Nginx는 정적 파일을 메모리에 캐시하여 서빙. 파일 교체 중에도 기존 캐시로 응답 가능 ([Nginx 공식 문서](https://nginx.org/en/docs/http/ngx_http_core_module.html#sendfile)) |
-| Nginx reload | 0분 | `nginx -s reload`는 graceful reload로, 기존 worker가 요청 처리 완료 후 종료. 새 worker가 즉시 시작되어 다운타임 없음 ([Nginx Controlling](https://nginx.org/en/docs/control.html)) |
+| 서비스 중단 | 0분 | Nginx는 정적 파일을 메모리에 캐시하여 서빙. 파일 교체 중에도 기존 캐시로 응답 가능 |
+| Nginx reload | 0분 | `nginx -s reload`는 graceful reload로, 기존 worker가 요청 처리 완료 후 종료. 새 worker가 즉시 시작되어 다운타임 없음 |
 
 | 단계 | 작업 | 명령어 | 예상 시간 | 실패 시 대응 |
 |:----:|------|--------|:---------:|--------------|
@@ -380,8 +380,8 @@ curl -s -o /dev/null -w "HTTP 응답: %{http_code}\n" http://localhost
 | 구분 | 예상 시간 | 산정 근거 |
 |------|:---------:|----------|
 | 서비스 중단 | 10초 | `systemctl stop` 명령 실행 시간 |
-| Gradle 빌드 | 3분 | 중간 규모 Spring Boot 프로젝트 기준. clean build 시 의존성 해결 + 컴파일 + 패키징 포함 ([Gradle Performance Guide](https://docs.gradle.org/current/userguide/performance.html)) |
-| Spring Boot 기동 | 10-30초 | Cold start 기준. Auto-configuration, Bean 생성, 커넥션 풀 초기화 포함 ([Spring Boot Reference - Startup](https://docs.spring.io/spring-boot/docs/current/reference/html/features.html#features.spring-application.startup-tracking)) |
+| Gradle 빌드 | 3분+ | 중간 규모 Spring Boot 프로젝트 기준. clean build 시 의존성 해결 + 컴파일 + 패키징 포함 |
+| Spring Boot 기동 | 10-30초 | Cold start 기준. Auto-configuration, Bean 생성, 커넥션 풀 초기화 포함 |
 | 헬스체크 안정화 | 30초-1분 | JVM Warm-up 및 DB 커넥션 풀 초기화 대기 |
 
 > **참고**: Gradle 빌드 중에는 서비스가 중단되어 있으므로, 실제 다운타임 = 서비스 중단 ~ 헬스체크 성공까지의 시간
@@ -395,7 +395,7 @@ curl -s -o /dev/null -w "HTTP 응답: %{http_code}\n" http://localhost
 | 5 | 코드 Pull | `cd /app && git fetch && git pull origin main` | 1분 | 충돌 시 수동 해결 |
 | 6 | 환경변수 확인 | `diff .env .env.example` | 1분 | 누락 시 추가 |
 | 7 | **서비스 중단** | `systemctl stop dojangkok` | 10초 | - |
-| 8 | Gradle 빌드 | `./gradlew clean build -x test` | 3분 | 빌드 실패 시 롤백 |
+| 8 | Gradle 빌드 | `./gradlew clean build -x test` | 3분+ | 빌드 실패 시 롤백 |
 | 9 | 서비스 시작 | `systemctl start dojangkok` | 30초 | - |
 | 10 | 헬스체크 | `curl -s localhost:8080/health` | 1분 | 실패 시 로그 확인 |
 | 11 | 기능 테스트 | 로그인, 체크리스트 조회, 문서 업로드 | 2분 | 실패 시 롤백 |
@@ -558,8 +558,8 @@ curl -s localhost:8080/health
 
 | 구분 | 예상 시간 | 산정 근거 |
 |------|:---------:|----------|
-| 서비스 재시작 | 5-10초 | Uvicorn worker 프로세스 종료 및 재시작. Python 인터프리터 초기화 포함 ([Uvicorn Deployment](https://www.uvicorn.org/deployment/)) |
-| FastAPI 기동 | 3-5초 | 의존성 로딩 + 라우터 등록. Spring Boot 대비 경량 프레임워크로 빠른 시작 ([FastAPI Deployment](https://fastapi.tiangolo.com/deployment/)) |
+| 서비스 재시작 | 5-10초 | Uvicorn worker 프로세스 종료 및 재시작. Python 인터프리터 초기화 포함 |
+| FastAPI 기동 | 3-5초 | 의존성 로딩 + 라우터 등록. Spring Boot 대비 경량 프레임워크로 빠른 시작 |
 | 모델 로딩 | 30초-1분 | LangChain + ChromaDB 초기화. 벡터 인덱스 메모리 로딩 시간 포함 |
 | 헬스체크 안정화 | 10-20초 | GPU 워밍업 및 첫 추론 준비 |
 

@@ -1,31 +1,7 @@
 # 1단계 : Big Bang 방식 수작업 배포 설계
 
 ## **1. 수작업 배포 아키텍처 다이어그램**
-
-(AWS Only 버전)
-![step1_aws_only.png](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step1_aws_only.png)
-
-(AWS + GCP 멀티 클라우드 버전)
 ![step1_aws_and_gcp.png](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step1_aws_and_gcp.png)
-
-### 주요 특징 - (AWS Only 버전)
-
-1. **AWS 인프라** : AWS 로 서비스 인프라 구축
-2. **단일 인스턴스 구성** : 인스턴스 타입(CPU / GPU) 별로 각각 단일 인스턴스 구성
-3. **Only Public Subnet** : 모든 인스턴스를 하나의 Public Subnet 에 구성
-4. **주요 구성**
-    1. FE : 빌드한 React 앱을 NginX에 배포. NginX는 리버스 프록시, TLS/SSL 종단 역할 수행
-    2. BE : Spring Boot 앱을 내장 톰캣으로 배포
-    3. DB : 모든 데이터를 하나의 관계형 데이터베이스에서 관리
-    4. AI : FastAPI로 WAS와의 통신을 중계하며, LangChain과 ChromaDB(VectorDB)를 사용
-5. **배포 방식** : 모든 인스턴스가 인터넷에 연결되므로 다음 두 가지 방식 사용 가능
-    1. 대상 서버 내에서 최신버전 코드 merge 및 빌드 후 배포
-    2. 외부 환경에서 빌드 파일 구성 후 대상 서버에 FTP or SCP로 전송하여 배포
-6. **인스턴스 사양**
-    1. CPU Instance : **`m7g.large`**(월 약 USD 59 (시간당 USD 0.0816))
-    2. GPU Instance
-        1. **`g5g.xlarge`**(월 약 USD 372 (시간당 USD 0.5166))
-        2. **`g4dn.xlarge`**(월 약 USD 465 (시간당 USD 0.647))
 
 ### 주요 특징 - (AWS + GCP 멀티 클라우드 버전)
 
@@ -72,6 +48,12 @@
         - **`스팟 인스턴스`** : 다운타임 시점을 개발자가 제어할 수 없어 서비스 신뢰도가 크게 저하
         - **`서버리스`** : cold start 문제로 AI 응답시간이 크게 느려짐, Docker Container 사용불가
         - 즉, GPU 인스턴스를 온디멘드로 운영해야 한다는 결론에 도달
+    - 인스턴스 비용을 따져보면 AWS 단독으로 운영할 경우 현재 최소 구성으로도 12 중 8주가 채 되기 전에 모든 예산을 소진한다는 계산이 나옴
+      1. CPU Instance : **`m7g.large`**(월 약 USD 59 (시간당 USD 0.0816))
+      2. GPU Instance
+        1. **`g5g.xlarge`**(월 약 USD 372 (시간당 USD 0.5166))
+        2. **`g4dn.xlarge`**(월 약 USD 465 (시간당 USD 0.647))
+    - 단일 인스턴스 구성으로도 월 약 USD 430, 12주 예산 USD 700의 60%를 4주만에 소진
 2. **GCP가 가장 많은 무료 크래딧 및 GPU 인스턴스 접근성, 지속 가능성 확보가능**
     - 문제정의 : 현재 회사의 비용지출 최소화 및 서비스 개발 및 운영이 가능한 인프라 설계
     - 전제조건 : V1 릴리즈 부터는 24시간 365일 상시 가동해야 함

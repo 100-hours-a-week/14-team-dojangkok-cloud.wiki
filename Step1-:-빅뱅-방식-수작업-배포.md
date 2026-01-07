@@ -123,8 +123,6 @@
             - [가비아 IDC: GPU 서버](https://idc.gabia.com/gpu)
             - 최저사양 기준 한 달 30만원 정도의 비용 발생
             - 무료 크래딧 30만원이 존재하나 계정 생성 시 지급이 아닌 별도 신청서 작성 절차가 필요함
-    <details>
-    <summary>SaaS 솔루션에 대한 검토</summary>
         - AI 모델 서빙 방식 종합 비교
             
             1. 서비스 개요 비교
@@ -212,12 +210,11 @@
             9. 주요 고객사 레퍼런스
             
         
-        | 플랫폼 | 주요 고객사 |
-        | --- | --- |
-        | Fireworks AI | Uber, DoorDash, Shopify, Notion, Cursor, GitLab, Samsung |
-        | AWS Bedrock | 금융권, 대기업, 공공기관 (국내 다수) |
-        | 직접 구축 | 네이버, 카카오, 삼성전자 등 대형 테크 기업 |
-      </details>
+            | 플랫폼 | 주요 고객사 |
+            | --- | --- |
+            | Fireworks AI | Uber, DoorDash, Shopify, Notion, Cursor, GitLab, Samsung |
+            | AWS Bedrock | 금융권, 대기업, 공공기관 (국내 다수) |
+            | 직접 구축 | 네이버, 카카오, 삼성전자 등 대형 테크 기업 |
 
 **“단일 인스턴스로 구성한 이유는 무엇인가요?”**
 

@@ -123,100 +123,6 @@
             - [가비아 IDC: GPU 서버](https://idc.gabia.com/gpu)
             - 최저사양 기준 한 달 30만원 정도의 비용 발생
             - 무료 크래딧 30만원이 존재하나 계정 생성 시 지급이 아닌 별도 신청서 작성 절차가 필요함
-<details>
-<summary>AI 모델 서빙 방식 종합 비교</summary>
-
-## 1. 서비스 개요 비교
-
-| 고려 요소 | SaaS - Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
-| --- | --- | --- | --- |
-| **서비스 유형** | 오픈소스 모델 전문 추론 플랫폼 | 클라우드 네이티브 매니지드 AI 서비스 | IaaS 기반 자체 인프라 구축 |
-| **주요 모델** | Llama 3.x, DeepSeek, Qwen, Mixtral, DBRX 등 200+ 오픈소스 모델 | Claude, Nova, Gemini, PaLM, Titan 등 독점 모델 + 일부 오픈소스 | 모든 오픈소스 모델 (직접 설치) |
-| **멀티모달 지원** | 텍스트, 이미지, 음성, 임베딩 지원 | 텍스트, 이미지, 비디오, 음성 등 포괄 지원 | 모델에 따라 자유롭게 구성 |
-| **제공 업체** | Fireworks AI (前 PyTorch 팀 창업) | Amazon / Google | Self-managed |
-
-## 2. 커스텀 모델(Fine-tuning) 서빙 비교
-
-| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
-| --- | --- | --- | --- |
-| **Fine-tuning 방식** | LoRA, SFT, DPO, RLHF, 양자화 학습 지원 | Supervised Fine-tuning, Model Distillation, LoRA (제한적) | 모든 방식 가능 (전체 파라미터 튜닝 포함) |
-| **커스텀 모델 서빙** | Serverless (추가비용 없음, Base 모델과 동일 가격) | Provisioned Throughput 필수 (시간당 전용 자원 구매) | 인스턴스 고정비 (GPU 서버 24/7 가동) |
-| **모델 배포 시간** | 수 분 내 배포 (API 호출만으로 완료) | 수 시간~수일 (Provisioned 설정 필요) | 수 시간~수일 (환경 구성 필요) |
-| **지원 모델 제한** | 대부분의 오픈소스 모델 지원 | Llama, Mistral, Flan 등 일부 모델만 커스텀 가능 | 제한 없음 |
-
-## 3. 비용 구조 상세 비교
-
-| 구분 | Fireworks AI (서버리스) | AWS Bedrock (Provisioned) | AWS SageMaker / GCP Vertex |
-| --- | --- | --- | --- |
-| **비용 모델** | 순수 사용량 기반 (Token) | 시간당 고정비 (Commitment) | 인스턴스 시간당 과금 (GPU) |
-| **유지 비용 (Idle)** | **0원** (미사용시 과금 없음) | **매우 높음** (시간당 $20~50, 미사용시에도 과금) | **높음** (GPU 사양에 따라 다름, 24/7 과금) |
-| **커스텀 모델 할당비** | **없음** (Base 모델과 동일) | **필수 구매** (Provisioned Throughput) | 인스턴스 24/7 가동 비용 |
-| **최소 약정 비용** | 없음 | ~$15,000/월 (1-month commitment 기준) | GPU 인스턴스 비용 (예: ml.g5.12xlarge $4.10/h) |
-| **입력 토큰 가격 예시** | $0.20/1M tokens (Llama 3.1 70B) | $0.72/1K tokens (Claude 3) | 인스턴스 비용에 포함 |
-| **출력 토큰 가격 예시** | $0.90/1M tokens (Llama 3.1 70B) | $2.16/1K tokens (Claude 3) | 인스턴스 비용에 포함 |
-| **배치 추론 할인** | 50% 할인 | 50% 할인 (일부 모델) | N/A (자체 구현) |
-| **프롬프트 캐싱** | 지원 (할인 적용) | 지원 (할인 적용) | 자체 구현 필요 |
-
-## 4. 성능 및 운영 비교
-
-| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
-| --- | --- | --- | --- |
-| **응답 속도 (Latency)** | **최상** (FireAttention 최적화, 최대 300 token/sec) | **우수** (안정적이나 가변적, 공유 인프라) | **보통** (직접 최적화 필요, TensorRT-LLM 등) |
-| **처리량 (Throughput)** | 초당 수천 토큰, 분당 600+ 요청 | Model Unit 단위로 제한 | GPU 사양에 비례 |
-| **확장성 (Scaling)** | **자동** (초당 수천 토큰 가능) | **구매한 단위(Unit) 내 제한** | **직접 오토스케일링 설정 필요** |
-| **Cold Start** | 거의 없음 (서버리스 최적화) | Provisioned는 없음, On-demand는 있음 | 설정에 따라 다름 |
-| **SLA** | 99.9% (Enterprise) | 99.9% (AWS/GCP 표준) | 자체 관리 |
-
-## 5. 보안 및 컴플라이언스 비교
-
-| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
-| --- | --- | --- | --- |
-| **데이터 보안** | 보통 (공용 API, 암호화 전송) | **최고** (VPC 내 격리, 데이터 미학습 보장) | **최고** (인프라 전체 통제) |
-| **인증/규정준수** | SOC 2 Type II, GDPR, HIPAA | SOC 2, HIPAA, GDPR, FedRAMP, ISO 27001 | 직접 인증 획득 필요 |
-| **데이터 학습 정책** | 기본적으로 미학습 (Enterprise 옵션) | **명시적 미학습 보장** | 완전 통제 |
-| **VPC/프라이빗 배포** | Enterprise 플랜에서 지원 | **기본 지원** (VPC Endpoint, PrivateLink) | **완전 지원** (물리/네트워크 완전 격리) |
-| **감사 로깅** | 지원 (Enterprise) | CloudWatch/Cloud Logging 통합 | 자체 구현 |
-
-## 6. 관리 부담 (DevOps) 비교
-
-| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
-| --- | --- | --- | --- |
-| **인프라 관리** | **최저** (API만 호출) | **낮음** (대부분 클라우드 관리) | **높음** (오토스케일링, 엔진 관리) |
-| **모델 업데이트** | 자동 (플랫폼 제공) | 자동 (신규 버전 출시시) | 수동 (직접 배포) |
-| **모니터링** | 대시보드 제공 | CloudWatch/Stackdriver 통합 | Prometheus/Grafana 등 직접 구축 |
-| **장애 대응** | 플랫폼 자동 처리 | 클라우드 자동 복구 | 자체 처리 (HyperPod 등 활용 가능) |
-| **필요 인력** | 최소 (개발자만) | 소규모 (클라우드 엔지니어 1~2명) | 전담팀 필요 (MLOps, Infra) |
-
-## 7. 국내 규제 대응 비교
-
-| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
-| --- | --- | --- | --- |
-| **국내 규제 대응 (SLA)** | **낮음** (해외 스타트업, 국내 인증 미보유) | **높음** (국내외 다수 인증 보유, 서울 리전) | **보통** (직접 설계 및 인증 필요) |
-| **개인정보 국외이전** | 고지 필요 (개인정보보호법 제28조의8) | AWS 서울 리전 사용시 국내 유지 가능 | 국내 서버 사용시 이슈 없음 |
-| **ISMS-P 대응** | 추가 검토 필요 | 용이 (AWS/GCP 인증 활용) | 직접 대응 필요 |
-| **금융권 활용** | 제한적 (금융보안원 검토 필요) | 가능 (금융 클라우드 이용 가이드 충족) | 가능 (자체 보안 심사) |
-
-## 8. 사용 시나리오별 추천
-
-| 시나리오 | 추천 옵션 | 이유 |
-| --- | --- | --- |
-| **스타트업 MVP/PoC** | Fireworks AI | 초기 비용 0원, 빠른 시작, 다양한 모델 테스트 |
-| **변동성 높은 트래픽** | Fireworks AI | 사용량 기반 과금, 자동 스케일링 |
-| **금융/의료 등 규제 산업** | AWS Bedrock + VPC | 데이터 격리, 국내 인증, 감사 로깅 |
-| **대규모 일관된 트래픽** | AWS Bedrock Provisioned / 직접 구축 | 예측 가능한 비용, 안정적 성능 |
-| **최고 수준 보안 필요** | 직접 서버 구축 | 완전한 인프라 통제 |
-| **특수 모델/최신 연구** | 직접 서버 구축 | 제한 없는 모델 선택 |
-| **엔터프라이즈 프로덕션** | AWS Bedrock / Fireworks Enterprise | 관리형 서비스, SLA 보장 |
-
-## 9. 주요 고객사 레퍼런스
-
-| 플랫폼 | 주요 고객사 |
-| --- | --- |
-| Fireworks AI | Uber, DoorDash, Shopify, Notion, Cursor, GitLab, Samsung |
-| AWS Bedrock | 금융권, 대기업, 공공기관 (국내 다수) |
-| 직접 구축 | 네이버, 카카오, 삼성전자 등 대형 테크 기업 |
-
-</details>
 
 **“단일 인스턴스로 구성한 이유는 무엇인가요?”**
 
@@ -956,5 +862,100 @@ echo "=========================================="
 4. **정책 변화 빈번** : 정책 발표 직후 비정기 수요가 발생합니다.
 
 **결론**: 피크 대비 1.3~1.5배 설계로 충분합니다 (과거 2배 불필요).
+
+</details>
+
+<details>
+<summary>AI 모델 서빙 방식 종합 비교</summary>
+
+## 1. 서비스 개요 비교
+
+| 고려 요소 | SaaS - Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
+| --- | --- | --- | --- |
+| **서비스 유형** | 오픈소스 모델 전문 추론 플랫폼 | 클라우드 네이티브 매니지드 AI 서비스 | IaaS 기반 자체 인프라 구축 |
+| **주요 모델** | Llama 3.x, DeepSeek, Qwen, Mixtral, DBRX 등 200+ 오픈소스 모델 | Claude, Nova, Gemini, PaLM, Titan 등 독점 모델 + 일부 오픈소스 | 모든 오픈소스 모델 (직접 설치) |
+| **멀티모달 지원** | 텍스트, 이미지, 음성, 임베딩 지원 | 텍스트, 이미지, 비디오, 음성 등 포괄 지원 | 모델에 따라 자유롭게 구성 |
+| **제공 업체** | Fireworks AI (前 PyTorch 팀 창업) | Amazon / Google | Self-managed |
+
+## 2. 커스텀 모델(Fine-tuning) 서빙 비교
+
+| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
+| --- | --- | --- | --- |
+| **Fine-tuning 방식** | LoRA, SFT, DPO, RLHF, 양자화 학습 지원 | Supervised Fine-tuning, Model Distillation, LoRA (제한적) | 모든 방식 가능 (전체 파라미터 튜닝 포함) |
+| **커스텀 모델 서빙** | Serverless (추가비용 없음, Base 모델과 동일 가격) | Provisioned Throughput 필수 (시간당 전용 자원 구매) | 인스턴스 고정비 (GPU 서버 24/7 가동) |
+| **모델 배포 시간** | 수 분 내 배포 (API 호출만으로 완료) | 수 시간~수일 (Provisioned 설정 필요) | 수 시간~수일 (환경 구성 필요) |
+| **지원 모델 제한** | 대부분의 오픈소스 모델 지원 | Llama, Mistral, Flan 등 일부 모델만 커스텀 가능 | 제한 없음 |
+
+## 3. 비용 구조 상세 비교
+
+| 구분 | Fireworks AI (서버리스) | AWS Bedrock (Provisioned) | AWS SageMaker / GCP Vertex |
+| --- | --- | --- | --- |
+| **비용 모델** | 순수 사용량 기반 (Token) | 시간당 고정비 (Commitment) | 인스턴스 시간당 과금 (GPU) |
+| **유지 비용 (Idle)** | **0원** (미사용시 과금 없음) | **매우 높음** (시간당 $20~50, 미사용시에도 과금) | **높음** (GPU 사양에 따라 다름, 24/7 과금) |
+| **커스텀 모델 할당비** | **없음** (Base 모델과 동일) | **필수 구매** (Provisioned Throughput) | 인스턴스 24/7 가동 비용 |
+| **최소 약정 비용** | 없음 | ~$15,000/월 (1-month commitment 기준) | GPU 인스턴스 비용 (예: ml.g5.12xlarge $4.10/h) |
+| **입력 토큰 가격 예시** | $0.20/1M tokens (Llama 3.1 70B) | $0.72/1K tokens (Claude 3) | 인스턴스 비용에 포함 |
+| **출력 토큰 가격 예시** | $0.90/1M tokens (Llama 3.1 70B) | $2.16/1K tokens (Claude 3) | 인스턴스 비용에 포함 |
+| **배치 추론 할인** | 50% 할인 | 50% 할인 (일부 모델) | N/A (자체 구현) |
+| **프롬프트 캐싱** | 지원 (할인 적용) | 지원 (할인 적용) | 자체 구현 필요 |
+
+## 4. 성능 및 운영 비교
+
+| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
+| --- | --- | --- | --- |
+| **응답 속도 (Latency)** | **최상** (FireAttention 최적화, 최대 300 token/sec) | **우수** (안정적이나 가변적, 공유 인프라) | **보통** (직접 최적화 필요, TensorRT-LLM 등) |
+| **처리량 (Throughput)** | 초당 수천 토큰, 분당 600+ 요청 | Model Unit 단위로 제한 | GPU 사양에 비례 |
+| **확장성 (Scaling)** | **자동** (초당 수천 토큰 가능) | **구매한 단위(Unit) 내 제한** | **직접 오토스케일링 설정 필요** |
+| **Cold Start** | 거의 없음 (서버리스 최적화) | Provisioned는 없음, On-demand는 있음 | 설정에 따라 다름 |
+| **SLA** | 99.9% (Enterprise) | 99.9% (AWS/GCP 표준) | 자체 관리 |
+
+## 5. 보안 및 컴플라이언스 비교
+
+| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
+| --- | --- | --- | --- |
+| **데이터 보안** | 보통 (공용 API, 암호화 전송) | **최고** (VPC 내 격리, 데이터 미학습 보장) | **최고** (인프라 전체 통제) |
+| **인증/규정준수** | SOC 2 Type II, GDPR, HIPAA | SOC 2, HIPAA, GDPR, FedRAMP, ISO 27001 | 직접 인증 획득 필요 |
+| **데이터 학습 정책** | 기본적으로 미학습 (Enterprise 옵션) | **명시적 미학습 보장** | 완전 통제 |
+| **VPC/프라이빗 배포** | Enterprise 플랜에서 지원 | **기본 지원** (VPC Endpoint, PrivateLink) | **완전 지원** (물리/네트워크 완전 격리) |
+| **감사 로깅** | 지원 (Enterprise) | CloudWatch/Cloud Logging 통합 | 자체 구현 |
+
+## 6. 관리 부담 (DevOps) 비교
+
+| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
+| --- | --- | --- | --- |
+| **인프라 관리** | **최저** (API만 호출) | **낮음** (대부분 클라우드 관리) | **높음** (오토스케일링, 엔진 관리) |
+| **모델 업데이트** | 자동 (플랫폼 제공) | 자동 (신규 버전 출시시) | 수동 (직접 배포) |
+| **모니터링** | 대시보드 제공 | CloudWatch/Stackdriver 통합 | Prometheus/Grafana 등 직접 구축 |
+| **장애 대응** | 플랫폼 자동 처리 | 클라우드 자동 복구 | 자체 처리 (HyperPod 등 활용 가능) |
+| **필요 인력** | 최소 (개발자만) | 소규모 (클라우드 엔지니어 1~2명) | 전담팀 필요 (MLOps, Infra) |
+
+## 7. 국내 규제 대응 비교
+
+| 고려 요소 | Fireworks AI (서버리스/오픈소스) | AWS Bedrock / GCP Vertex AI (매니지드) | 직접 서버 구축 (SageMaker/GCE) |
+| --- | --- | --- | --- |
+| **국내 규제 대응 (SLA)** | **낮음** (해외 스타트업, 국내 인증 미보유) | **높음** (국내외 다수 인증 보유, 서울 리전) | **보통** (직접 설계 및 인증 필요) |
+| **개인정보 국외이전** | 고지 필요 (개인정보보호법 제28조의8) | AWS 서울 리전 사용시 국내 유지 가능 | 국내 서버 사용시 이슈 없음 |
+| **ISMS-P 대응** | 추가 검토 필요 | 용이 (AWS/GCP 인증 활용) | 직접 대응 필요 |
+| **금융권 활용** | 제한적 (금융보안원 검토 필요) | 가능 (금융 클라우드 이용 가이드 충족) | 가능 (자체 보안 심사) |
+
+## 8. 사용 시나리오별 추천
+
+| 시나리오 | 추천 옵션 | 이유 |
+| --- | --- | --- |
+| **스타트업 MVP/PoC** | Fireworks AI | 초기 비용 0원, 빠른 시작, 다양한 모델 테스트 |
+| **변동성 높은 트래픽** | Fireworks AI | 사용량 기반 과금, 자동 스케일링 |
+| **금융/의료 등 규제 산업** | AWS Bedrock + VPC | 데이터 격리, 국내 인증, 감사 로깅 |
+| **대규모 일관된 트래픽** | AWS Bedrock Provisioned / 직접 구축 | 예측 가능한 비용, 안정적 성능 |
+| **최고 수준 보안 필요** | 직접 서버 구축 | 완전한 인프라 통제 |
+| **특수 모델/최신 연구** | 직접 서버 구축 | 제한 없는 모델 선택 |
+| **엔터프라이즈 프로덕션** | AWS Bedrock / Fireworks Enterprise | 관리형 서비스, SLA 보장 |
+
+## 9. 주요 고객사 레퍼런스
+
+| 플랫폼 | 주요 고객사 |
+| --- | --- |
+| Fireworks AI | Uber, DoorDash, Shopify, Notion, Cursor, GitLab, Samsung |
+| AWS Bedrock | 금융권, 대기업, 공공기관 (국내 다수) |
+| 직접 구축 | 네이버, 카카오, 삼성전자 등 대형 테크 기업 |
 
 </details>

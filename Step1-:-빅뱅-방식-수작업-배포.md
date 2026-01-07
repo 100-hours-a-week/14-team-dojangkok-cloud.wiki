@@ -573,7 +573,7 @@ curl -s localhost:8080/health
 | 4 | 의존성 설치 | `pip install -r requirements.txt` | 2분 | 캐시 삭제 후 재시도 |
 | 5 | 서비스 재시작 | `sudo systemctl restart fastapi` | 30초 | 로그 확인 |
 | 6 | 헬스체크 | `curl -s localhost:8000/health` | 30초 | 30초 대기 후 재확인 |
-| 7 | AI 기능 테스트 | 계약서 분석 API 호출 테스트 | 2분 | 롤백 |
+| 7 | AI 기능 테스트 | 계약서 분석 API 호출 테스트 | N+분 | 롤백 |
 
 <details>
 <summary>실패 대응 전략 상세</summary>
@@ -596,8 +596,8 @@ curl -s localhost:8080/health
 |:----:|----------|----------|----------|
 | 5 | 서비스 시작 실패 | 코드 롤백 | `git checkout HEAD~1` 후 서비스 재시작 |
 | 6 | 헬스체크 3회 연속 실패 | 코드 롤백 | 30초 간격 3회 `/health` 체크 실패 시 |
-| 7 | 계약서 분석 API 실패 | 코드 롤백 | 핵심 AI 기능 불가 = 서비스 가치 없음 |
-| 7 | 응답시간 30초 초과 | 모니터링 후 판단 | AI 작업 특성상 긴 응답 허용, 단 60초 초과 시 롤백 |
+| 7 | 계약서 분석 API 실패 | 코드 롤백 | 핵심 AI 기능 불가 = 서비스 운영 필요성 하락 |
+| 7 | 응답시간 N초 초과 | 모니터링 후 판단 | AI 작업 특성상 긴 응답 허용, 단 N+초 초과 시 롤백 |
 | 7 | GPU OOM 에러 | 코드 롤백 + 인스턴스 재시작 | 메모리 누수 또는 모델 크기 문제. 인스턴스 레벨 복구 필요 |
 
 <details>
@@ -623,7 +623,7 @@ pip install -r requirements.txt --quiet
 # 서비스 재시작
 sudo systemctl restart fastapi
 
-# 헬스체크 (최대 30초 대기)
+# 헬스체크 (최대 30초(임시) 대기)
 echo "헬스체크 대기 중..."
 for i in {1..6}; do
     if curl -s localhost:8000/health | grep -q "ok"; then

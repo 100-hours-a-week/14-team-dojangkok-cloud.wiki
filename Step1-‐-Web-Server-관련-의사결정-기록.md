@@ -10,7 +10,7 @@
 2. Apache HTTP Server
 3. Caddy
 4. IIS
-5. OpenLiteSpeed / LiteSpeed
+5. LiteSpeed
 6. Lighttpd
 7. H2O
 

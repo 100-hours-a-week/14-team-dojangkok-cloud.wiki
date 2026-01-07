@@ -334,366 +334,481 @@
 
 ---
 
-### **A. Frontend** 단계별 배포 절차서 ****
+### A. Frontend 배포
 
-- **위치**: CPU Instance `/var/www/dojangkok`
-- **다운타임**: 없음 (정적 파일 교체)
+- **위치**: CPU Instance `/var/www/dojangkok`
 - **소요시간**: 약 5분
-    
-    
-    | **단계** | **작업** | **명령어** | **예상 시간** | **실패 시 대응** |
-    | --- | --- | --- | --- | --- |
-    | 1 | 코드 Pull | `cd /app/frontend && git pull origin main` | 30초 | 충돌 시 수동 해결 |
-    | 2 | 의존성 설치 | `npm ci` | 1분 | node_modules 삭제 후 재시도 |
-    | 3 | 프로덕션 빌드 | `npm run build` | 2분 | 빌드 에러 확인 후 수정 |
-    | 4 | 빌드 파일 배포 | `rm -rf /var/www/dojangkok/* && cp -r build/* /var/www/dojangkok/` | 10초 | 권한 확인 |
-    | 5 | 캐시 무효화 | `nginx -s reload` | 5초 | nginx -t로 설정 검증 |
-    | 6 | 브라우저 확인 | 메인 페이지 접속 테스트 | 1분 | 캐시 삭제 후 재확인 |
-- Frontend 배포 스크립트
-    
-    ```bash
-    #!/bin/bash
-    # /app/scripts/deploy_frontend.sh
-    
-    echo "=== React 프론트엔드 배포 시작 ==="
-    
-    cd /app/frontend
-    git pull origin main
-    npm ci
-    npm run build
-    
-    # 기존 파일 백업 (선택)
-    # cp -r /var/www/dojangkok /var/www/dojangkok_backup_$(date +%Y%m%d_%H%M)
-    
-    rm -rf /var/www/dojangkok/*
-    cp -r build/* /var/www/dojangkok/
-    
-    nginx -s reload
-    
-    echo "=== React 배포 완료 ==="
-    curl -s -o /dev/null -w "%{http_code}" http://localhost
-    ```
-    
 
-- FrontEnd 롤백 스크립트
-    
-    ```bash
-    #!/bin/bash
-    # /app/scripts/rollback_frontend.sh
-    
-    set -e
-    
-    echo "=== React 프론트엔드 롤백 시작 ==="
-    
-    DEPLOY_DIR="/var/www/dojangkok"
-    BACKUP_DIR="/var/www/backup"
-    
-    # 가장 최근 백업 찾기
-    LATEST_BACKUP=$(ls -td $BACKUP_DIR/frontend_backup_* 2>/dev/null | head -1)
-    
-    if [ -z "$LATEST_BACKUP" ]; then
-        echo "백업 파일을 찾을 수 없습니다."
-        exit 1
+**다운타임: 0분 (무중단)**
+
+| 구분 | 예상 시간 | 산정 근거 |
+|------|:---------:|----------|
+| 서비스 중단 | 0분 | Nginx는 정적 파일을 메모리에 캐시하여 서빙. 파일 교체 중에도 기존 캐시로 응답 가능 ([Nginx 공식 문서](https://nginx.org/en/docs/http/ngx_http_core_module.html#sendfile)) |
+| Nginx reload | 0분 | `nginx -s reload`는 graceful reload로, 기존 worker가 요청 처리 완료 후 종료. 새 worker가 즉시 시작되어 다운타임 없음 ([Nginx Controlling](https://nginx.org/en/docs/control.html)) |
+
+| 단계 | 작업 | 명령어 | 예상 시간 | 실패 시 대응 |
+|:----:|------|--------|:---------:|--------------|
+| 1 | 코드 Pull | `cd /app/frontend && git pull origin main` | 30초 | 충돌 시 수동 해결 |
+| 2 | 의존성 설치 | `npm ci` | 1분 | node_modules 삭제 후 재시도 |
+| 3 | 프로덕션 빌드 | `npm run build` | 2분 | 빌드 에러 확인 후 수정 |
+| 4 | 빌드 파일 배포 | `rm -rf /var/www/dojangkok/* && cp -r build/* /var/www/dojangkok/` | 10초 | 권한 확인 |
+| 5 | 캐시 무효화 | `nginx -s reload` | 5초 | `nginx -t`로 설정 검증 |
+| 6 | 브라우저 확인 | 메인 페이지 접속 테스트 | 1분 | 캐시 삭제 후 재확인 |
+
+<details>
+<summary>실패 대응 전략 상세</summary>
+
+| 단계 | 실패 유형 | 대응 행동 | 근거 |
+|:----:|----------|----------|------|
+| 1 | git 충돌 | 수동 해결 | 자동 머지 실패 시 코드 무결성 보장 불가. 충돌 내용 확인 후 의도에 맞게 해결 필요 |
+| 2 | npm ci 실패 | node_modules 삭제 후 재시도 | 캐시 손상 또는 lock 파일 불일치가 주 원인. 클린 설치로 대부분 해결 |
+| 3 | 빌드 실패 | 에러 확인 후 수정 | 빌드 에러는 코드 문제. 배포 전 로컬에서 빌드 테스트 권장 |
+| 4 | 권한 오류 | 권한 확인 | `/var/www/` 디렉토리 소유권/권한 문제. `chown`, `chmod`로 해결 |
+| 5 | Nginx 설정 오류 | `nginx -t`로 검증 | 설정 파일 문법 오류 사전 검증. 오류 시 reload 자동 실패로 서비스 보호 |
+| 6 | 페이지 로드 실패 | 캐시 삭제 후 재확인 | 브라우저 캐시로 인한 오탐 방지. 시크릿 모드 또는 강력 새로고침 권장 |
+
+</details>
+
+**롤백 트리거 조건**:
+
+| 단계 | 롤백 조건 | 롤백 범위 | 판단 기준 |
+|:----:|----------|----------|----------|
+| 3 | 빌드 실패 | 롤백 불필요 | 이전 빌드 파일이 그대로 서빙 중. 코드 수정 후 재배포 |
+| 4 | 파일 복사 실패 | 백업에서 복원 | 부분 복사로 인한 파일 손상 시 백업 사용 |
+| 6 | 주요 페이지 500 에러 | 이전 빌드로 복원 | 3회 연속 새로고침 후에도 에러 지속 시 |
+| 6 | 콘솔 critical 에러 | 이전 빌드로 복원 | 핵심 기능(로그인, API 호출) 불가 시 |
+
+<details>
+<summary>Frontend 배포 스크립트</summary>
+
+```bash
+#!/bin/bash
+# /app/scripts/deploy_frontend.sh
+
+echo "=== React 프론트엔드 배포 시작 ==="
+
+cd /app/frontend
+git pull origin main
+npm ci
+npm run build
+
+rm -rf /var/www/dojangkok/*
+cp -r build/* /var/www/dojangkok/
+
+nginx -s reload
+
+echo "=== React 배포 완료 ==="
+curl -s -o /dev/null -w "%{http_code}" http://localhost
+```
+
+</details>
+
+<details>
+<summary>Frontend 롤백 스크립트</summary>
+
+```bash
+#!/bin/bash
+# /app/scripts/rollback_frontend.sh
+
+set -e
+
+echo "=== React 프론트엔드 롤백 시작 ==="
+
+DEPLOY_DIR="/var/www/dojangkok"
+BACKUP_DIR="/var/www/backup"
+
+LATEST_BACKUP=$(ls -td $BACKUP_DIR/frontend_backup_* 2>/dev/null | head -1)
+
+if [ -z "$LATEST_BACKUP" ]; then
+    echo "백업 파일을 찾을 수 없습니다."
+    exit 1
+fi
+
+echo "복원할 백업: $LATEST_BACKUP"
+
+rm -rf $DEPLOY_DIR/*
+cp -r "$LATEST_BACKUP"/* $DEPLOY_DIR/
+
+sudo nginx -s reload
+
+echo "롤백 완료"
+curl -s -o /dev/null -w "HTTP 응답: %{http_code}\n" http://localhost
+```
+
+</details>
+
+<details>
+<summary>Frontend 배포 체크리스트</summary>
+
+**배포 전**
+- [ ] main 브랜치 최신화 확인
+- [ ] 배포할 커밋 확인 (`git log -1`)
+- [ ] `.env` 파일 변경사항 확인
+- [ ] `package.json` 의존성 변경 유무
+
+**배포 중**
+- [ ] 코드 Pull 성공
+- [ ] `npm ci` 완료
+- [ ] `npm run build` 성공 (에러 없음)
+- [ ] build 폴더 복사 완료
+- [ ] Nginx 리로드 완료
+
+**배포 후**
+- [ ] 메인 페이지 HTTP 200 응답
+- [ ] 주요 페이지 로드 확인 (로그인, 체크리스트)
+- [ ] 브라우저 콘솔 에러 없음
+- [ ] 배포 완료 공지
+- [ ] 배포 기록 작성 (날짜, 버전, 변경사항)
+
+</details>
+
+---
+
+### B. Backend 배포
+
+- **위치**: CPU Instance `/app/backend`
+- **소요시간**: 약 12분
+
+**다운타임: 3-5분**
+
+| 구분 | 예상 시간 | 산정 근거 |
+|------|:---------:|----------|
+| 서비스 중단 | 10초 | `systemctl stop` 명령 실행 시간 |
+| Gradle 빌드 | 3분 | 중간 규모 Spring Boot 프로젝트 기준. clean build 시 의존성 해결 + 컴파일 + 패키징 포함 ([Gradle Performance Guide](https://docs.gradle.org/current/userguide/performance.html)) |
+| Spring Boot 기동 | 10-30초 | Cold start 기준. Auto-configuration, Bean 생성, 커넥션 풀 초기화 포함 ([Spring Boot Reference - Startup](https://docs.spring.io/spring-boot/docs/current/reference/html/features.html#features.spring-application.startup-tracking)) |
+| 헬스체크 안정화 | 30초-1분 | JVM Warm-up 및 DB 커넥션 풀 초기화 대기 |
+
+> **참고**: Gradle 빌드 중에는 서비스가 중단되어 있으므로, 실제 다운타임 = 서비스 중단 ~ 헬스체크 성공까지의 시간
+
+| 단계 | 작업 | 명령어 | 예상 시간 | 실패 시 대응 |
+|:----:|------|--------|:---------:|--------------|
+| 1 | 디코 공지 | "배포 시작합니다 (예상 12분)" | 1분 | - |
+| 2 | 서비스 상태 확인 | `systemctl status dojangkok` | 1분 | 이상 시 배포 중단 |
+| 3 | MySQL 백업 | `mysqldump -u root -p dojangkok > backup_$(date +%Y%m%d_%H%M).sql` | 2분 | 백업 실패 시 배포 중단 |
+| 4 | 백업 파일 확인 | `ls -la backup_*.sql \| tail -1` | 30초 | - |
+| 5 | 코드 Pull | `cd /app && git fetch && git pull origin main` | 1분 | 충돌 시 수동 해결 |
+| 6 | 환경변수 확인 | `diff .env .env.example` | 1분 | 누락 시 추가 |
+| 7 | **서비스 중단** | `systemctl stop dojangkok` | 10초 | - |
+| 8 | Gradle 빌드 | `./gradlew clean build -x test` | 3분 | 빌드 실패 시 롤백 |
+| 9 | 서비스 시작 | `systemctl start dojangkok` | 30초 | - |
+| 10 | 헬스체크 | `curl -s localhost:8080/health` | 1분 | 실패 시 로그 확인 |
+| 11 | 기능 테스트 | 로그인, 체크리스트 조회, 문서 업로드 | 2분 | 실패 시 롤백 |
+| 12 | 디코 완료 공지 | "배포 완료" | 30초 | - |
+
+<details>
+<summary>실패 대응 전략 상세</summary>
+
+| 단계 | 실패 유형 | 대응 행동 | 근거 |
+|:----:|----------|----------|------|
+| 2 | 서비스 이상 | 배포 중단 | 기존 서비스 불안정 상태에서 배포 시 장애 원인 추적 어려움. 먼저 현재 상태 안정화 필요 |
+| 3 | 백업 실패 | 배포 중단 | 백업 없이 배포 진행 시 롤백 불가. 디스크 공간/권한 문제 우선 해결 |
+| 5 | git 충돌 | 수동 해결 | 자동 머지 실패는 코드 충돌 의미. 의도 확인 후 수동 머지 필요 |
+| 6 | 환경변수 누락 | 추가 후 진행 | 환경변수 누락 시 런타임 에러 발생. 배포 전 확인으로 장애 예방 |
+| 8 | 빌드 실패 | 롤백 | 컴파일 에러는 코드 문제. 서비스 중단 상태이므로 즉시 이전 버전으로 복원 |
+| 10 | 헬스체크 실패 | 로그 확인 | 기동 실패 원인 다양 (포트 충돌, DB 연결, 설정 오류). 로그로 원인 파악 후 조치 |
+| 11 | 기능 테스트 실패 | 롤백 | 핵심 기능 장애는 사용자 영향 직접적. 빠른 롤백으로 서비스 복구 우선 |
+
+</details>
+
+**롤백 트리거 조건**:
+
+| 단계 | 롤백 조건 | 롤백 범위 | 판단 기준 |
+|:----:|----------|----------|----------|
+| 8 | 빌드 실패 | 코드 롤백 | `git checkout HEAD~1` 후 재빌드 |
+| 10 | 헬스체크 3회 연속 실패 | 코드 롤백 + 서비스 재시작 | 60초 간격 3회 `/health` 체크 실패 시 |
+| 11 | OAuth 로그인 실패 | 코드 롤백 | 인증 불가 = 서비스 사용 불가 |
+| 11 | 핵심 API 500 에러 | 코드 롤백 | 체크리스트 조회, 문서 업로드 중 1개 이상 실패 |
+| 11 | 응답시간 10초 초과 | 모니터링 후 판단 | 3회 측정 평균. 지속 시 롤백 |
+
+<details>
+<summary>Backend 배포 스크립트</summary>
+
+```bash
+#!/bin/bash
+# /app/scripts/deploy_backend.sh
+
+set -e
+
+echo "=== Spring Boot 백엔드 배포 시작 ==="
+echo "현재 시간: $(date)"
+
+BACKUP_DIR="/app/backups"
+APP_DIR="/app/backend"
+
+# 1. 사전 확인
+echo "[1/8] 서비스 상태 확인..."
+systemctl status dojangkok --no-pager || true
+
+# 2. MySQL 백업
+echo "[2/8] MySQL 백업 중..."
+mkdir -p $BACKUP_DIR
+mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" dojangkok > "$BACKUP_DIR/backup_$(date +%Y%m%d_%H%M).sql"
+echo "백업 완료: $(ls -la $BACKUP_DIR/*.sql | tail -1)"
+
+# 3. 코드 동기화
+echo "[3/8] 코드 Pull..."
+cd $APP_DIR
+git fetch origin
+git pull origin main
+
+# 4. 환경변수 확인
+echo "[4/8] 환경변수 확인..."
+if [ -f .env.example ]; then
+    diff .env .env.example || echo "환경변수 차이 확인 필요"
+fi
+
+# 5. 서비스 중단
+echo "[5/7] 서비스 중단..."
+sudo systemctl stop dojangkok
+
+# 6. Gradle 빌드
+echo "[6/7] Gradle 빌드 중... (약 3분 소요)"
+./gradlew clean build -x test
+
+# 7. 서비스 시작
+echo "[7/7] 서비스 시작..."
+sudo systemctl start dojangkok
+
+# 헬스체크 (최대 60초 대기)
+echo "헬스체크 대기 중..."
+for i in {1..12}; do
+    if curl -s localhost:8080/health | grep -q "UP"; then
+        echo "Spring Boot 서버 정상 기동"
+        break
     fi
-    
-    echo "복원할 백업: $LATEST_BACKUP"
-    
-    # 롤백 실행
-    rm -rf $DEPLOY_DIR/*
-    cp -r "$LATEST_BACKUP"/* $DEPLOY_DIR/
-    
-    sudo nginx -s reload
-    
-    echo "롤백 완료"
-    curl -s -o /dev/null -w "HTTP 응답: %{http_code}\n" http://localhost
-    ```
-    
-- **Frontend 배포 체크리스트**
-    - 배포 전
-        - [ ]  main 브랜치 최신화 확인
-        - [ ]  배포할 커밋 확인 (`git log -1`)
-        - [ ]  `.env` 파일 변경사항 확인
-        - [ ]  `package.json` 의존성 변경 유무
-    - 배포 중
-        - [ ]  코드 Pull 성공
-        - [ ]  `npm ci` 완료
-        - [ ]  `npm run build` 성공 (에러 없음)
-        - [ ]  build 폴더 복사 완료
-        - [ ]  Nginx 리로드 완료
-    - 배포 후
-        - [ ]  메인 페이지 HTTP 200 응답
-        - [ ]  주요 페이지 로드 확인 (로그인, 체크리스트)
-        - [ ]  브라우저 콘솔 에러 없음
-        - [ ]  배포 완료 공지
-        - [ ]  배포 기록 작성 (날짜, 버전, 변경사항)
+    echo "  대기 중... ($i/12)"
+    sleep 5
+done
 
-### B. Backend 단계별 배포 절차서
+systemctl status dojangkok --no-pager
 
-- **위치**: CPU Instance `/app/backend`
-- **다운타임**: 3-5분
-- **소요시간**: 약 15분
-    
-    
-    | 단계 | 작업 | 명령어 | 예상 시간 | 실패 시 대응 |
-    | --- | --- | --- | --- | --- |
-    | 1 | 디코 공지 | "배포 시작합니다 (예상 15분)" | 1분 | - |
-    | 2 | 서비스 상태 확인 | `systemctl status dojangkok` | 1분 | 이상 시 배포 중단 |
-    | 3 | MySQL 백업 | `mysqldump -u root -p dojangkok > backup_$(date +%Y%m%d_%H%M).sql` | 2분 | 백업 실패 시 배포 중단 |
-    | 4 | 백업 파일 확인 | `ls -la backup_*.sql | tail -1` | 30초 | - |
-    | 5 | 코드 Pull | `cd /app && git fetch && git pull origin main` | 1분 | 충돌 시 수동 해결 |
-    | 6 | 환경변수 확인 | `diff .env .env.example` | 1분 | 누락 시 추가 |
-    | 7 |  **서비스 중단** | `systemctl stop dojangkok` | 10초 | - |
-    | 8 | Gradle 빌드 | `./gradlew clean build -x test` | 3분 | 빌드 실패 시 롤백 |
-    | 9 | DB 마이그레이션 | `./gradlew flywayMigrate` 또는 수동 SQL | 1분 | 실패 시 백업 복원 |
-    | 10 | 서비스 시작 | `systemctl start dojangkok` | 30초 | - |
-    | 11 | 헬스체크 | `curl -s localhost:8080/health` | 1분 | 실패 시 로그 확인 |
-    | 12 | 기능 테스트 | 로그인, 체크리스트 조회, 문서 업로드 | 2분 | 실패 시 롤백 |
-    | 13 | 디코 완료 공지 | "배포 완료" | 30초 | - |
-- **BackEnd 배포 스크립트**
-    
-    ```bash
-    #!/bin/bash
-    # /app/scripts/deploy_backend.sh
-    
-    set -e  # 에러 발생 시 즉시 중단
-    
-    echo "=== Spring Boot 백엔드 배포 시작 ==="
-    echo "현재 시간: $(date)"
-    
-    BACKUP_DIR="/app/backups"
-    APP_DIR="/app/backend"
-    
-    # 1. 사전 확인
-    echo "[1/8] 서비스 상태 확인..."
-    systemctl status dojangkok --no-pager || true
-    
-    # 2. MySQL 백업
-    echo "[2/8] MySQL 백업 중..."
-    mkdir -p $BACKUP_DIR
-    mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" dojangkok > "$BACKUP_DIR/backup_$(date +%Y%m%d_%H%M).sql"
-    echo "백업 완료: $(ls -la $BACKUP_DIR/*.sql | tail -1)"
-    
-    # 3. 코드 동기화
-    echo "[3/8] 코드 Pull..."
-    cd $APP_DIR
-    git fetch origin
-    git pull origin main
-    
-    # 4. 환경변수 확인
-    echo "[4/8] 환경변수 확인..."
-    if [ -f .env.example ]; then
-        diff .env .env.example || echo "환경변수 차이 확인 필요"
-    fi
-    
-    # 5. 서비스 중단
-    echo "[5/8] 서비스 중단..."
-    sudo systemctl stop dojangkok
-    
-    # 6. Gradle 빌드
-    echo "[6/8] Gradle 빌드 중... (약 3분 소요)"
-    ./gradlew clean build -x test
-    
-    # 7. DB 마이그레이션 (필요 시)
-    echo "[7/8] DB 마이그레이션 확인..."
-    # ./gradlew flywayMigrate  # 필요 시 주석 해제
-    
-    # 8. 서비스 시작
-    echo "[8/8] 서비스 시작..."
-    sudo systemctl start dojangkok
-    
-    # 헬스체크 (최대 60초 대기)
-    echo "헬스체크 대기 중..."
-    for i in {1..12}; do
-        if curl -s localhost:8080/health | grep -q "UP"; then
-            echo "Spring Boot 서버 정상 기동"
-            break
-        fi
-        echo "  대기 중... ($i/12)"
-        sleep 5
-    done
-    
-    # 최종 상태 확인
-    systemctl status dojangkok --no-pager
-    
-    echo "=== Spring Boot 배포 완료 ==="
-    echo "완료 시간: $(date)"
-    ```
-    
+echo "=== Spring Boot 배포 완료 ==="
+echo "완료 시간: $(date)"
+```
 
-- **BackEnd 롤백 스크립트**
-    
-    ```bash
-    #!/bin/bash
-    # /app/scripts/rollback.sh
-    
-    echo "=== 긴급 롤백 시작 ==="
-    
-    # 1. 이전 커밋으로 복원
-    cd /app
-    git log --oneline -5  # 이전 버전 확인
-    git checkout HEAD~1   # 한 커밋 이전으로
-    
-    # 2. 재빌드
-    ./gradlew clean build -x test
-    
-    # 3. 서비스 재시작
-    sudo systemctl restart dojangkok
-    
-    # 4. (필요 시) DB 복원
-    # mysql -u root -p dojangkok < backup_YYYYMMDD_HHMM.sql
-    
-    echo "=== 롤백 완료, 헬스체크 확인 필요 ==="
-    curl -s localhost:8080/health
-    ```
-    
+</details>
 
-- **BackEnd 배포 체크리스트**
-    - **배포 전**
-        - [ ]  main 브랜치 최신화 확인
-        - [ ]  배포할 커밋 확인 (`git log -1`)
-        - [ ]  `application.yml` / `.env` 변경사항 확인
-        - [ ]  `build.gradle` 의존성 변경 유무
-        - [ ]  DB 마이그레이션 스크립트 확인
-    - **배포 중**
-        - [ ]  서비스 중단 (`systemctl stop dojangkok`)
-        - [ ]  코드 Pull 성공 (충돌 없음)
-        - [ ]  Gradle 빌드 성공
-        - [ ]  DB 마이그레이션 실행 (필요 시)
-        - [ ]  서비스 시작 (`systemctl start dojangkok`)
-    - **배포 후**
-        - [ ]  `/health` 응답 확인
-        - [ ]  주요 기능 수동 테스트
-            - OAuth 로그인
-            - 체크리스트 조회
-            - 문서 업로드
-        - [ ]  에러 로그 확인 (`tail -100 /var/log/dojangkok/error.log`)
-        - [ ]  배포 완료 공지
-        - [ ]  배포 기록 작성 (날짜, 버전, 변경사항)
+<details>
+<summary>Backend 롤백 스크립트</summary>
 
-### **C. FastAPI (AI Server)** 단계별 절차서
+```bash
+#!/bin/bash
+# /app/scripts/rollback.sh
+
+echo "=== 긴급 롤백 시작 ==="
+
+# 1. 이전 커밋으로 복원
+cd /app
+git log --oneline -5
+git checkout HEAD~1
+
+# 2. 재빌드
+./gradlew clean build -x test
+
+# 3. 서비스 재시작
+sudo systemctl restart dojangkok
+
+# 4. (필요 시) DB 복원
+# mysql -u root -p dojangkok < backup_YYYYMMDD_HHMM.sql
+
+echo "=== 롤백 완료, 헬스체크 확인 필요 ==="
+curl -s localhost:8080/health
+```
+
+</details>
+
+<details>
+<summary>Backend 배포 체크리스트</summary>
+
+**배포 전**
+- [ ] main 브랜치 최신화 확인
+- [ ] 배포할 커밋 확인 (`git log -1`)
+- [ ] `application.yml` / `.env` 변경사항 확인
+- [ ] `build.gradle` 의존성 변경 유무
+
+**배포 중**
+- [ ] 서비스 중단 (`systemctl stop dojangkok`)
+- [ ] 코드 Pull 성공 (충돌 없음)
+- [ ] Gradle 빌드 성공
+- [ ] 서비스 시작 (`systemctl start dojangkok`)
+
+**배포 후**
+- [ ] `/health` 응답 확인
+- [ ] 주요 기능 수동 테스트 (OAuth 로그인, 체크리스트 조회, 문서 업로드)
+- [ ] 에러 로그 확인 (`tail -100 /var/log/dojangkok/error.log`)
+- [ ] 배포 완료 공지
+- [ ] 배포 기록 작성 (날짜, 버전, 변경사항)
+
+</details>
+
+---
+
+### C. FastAPI (AI Server) 배포
 
 - **위치**: AI Instance `/app/ai-server`
-- **다운타임**: 1-2분
 - **소요시간**: 약 8분
-    
-    
-    | **단계** | **작업** | **명령어** | **예상 시간** | 실패 시 대응 |
-    | --- | --- | --- | --- | --- |
-    | 1 | AI 인스턴스 접속 | `ssh ai-server`  | 30초 | SSM Session Manager 사용 |
-    | 2 | 코드 Pull | `cd /app/ai-server && git pull origin main` | 30초 | 충돌 시 수동 해결 |
-    | 3 | 가상환경 활성화 | `source venv/bin/activate` | 5초 | venv 재생성 |
-    | 4 | 의존성 설치 | `pip install -r requirements.txt` | 2분 | 캐시 삭제 후 재시도 |
-    | 5 | 서비스 재시작 | `sudo systemctl restart fastapi` | 30초 | 로그 확인 |
-    | 6 | 헬스체크 | `curl -s localhost:8000/health` | 30초 | 30초 대기 후 재확인 |
-    | 7 | AI 기능 테스트 | 계약서 분석 API 호출 테스트 | 2분 | 롤백 |
-- **FastAPI 배포 스크립트**
-    
-    ```bash
-    #!/bin/bash
-    # /app/scripts/deploy_ai_server.sh (AI Instance에서 실행)
-    
-    echo "=== FastAPI AI 서버 배포 시작 ==="
-    echo "현재 시간: $(date)"
-    
-    cd /app/ai-server
-    
-    # 코드 업데이트
-    git fetch origin
-    git pull origin main
-    
-    # 가상환경 활성화 및 의존성 설치
-    source venv/bin/activate
-    pip install -r requirements.txt --quiet
-    
-    # ChromaDB 데이터 백업 (선택)
-    # cp -r ./chroma_data ./chroma_data_backup_$(date +%Y%m%d_%H%M)
-    
-    # 서비스 재시작
-    sudo systemctl restart fastapi
-    
-    # 헬스체크 (최대 30초 대기)
-    echo "헬스체크 대기 중..."
-    for i in {1..6}; do
-        if curl -s localhost:8000/health | grep -q "ok"; then
-            echo "FastAPI 서버 정상 기동"
-            break
-        fi
-        sleep 5
-    done
-    
-    # 간단한 AI 기능 테스트
-    echo "AI 기능 테스트..."
-    curl -s -X POST localhost:8000/api/v1/analyze \
-        -H "Content-Type: application/json" \
-        -d '{"text": "테스트 계약서 내용"}' | head -c 100
-    
-    echo ""
-    echo "=== FastAPI 배포 완료 ==="
-    ```
-    
 
-- **FastAPI 롤백 스크립트**
-    
-    ```bash
-    #!/bin/bash
-    # /app/scripts/rollback_ai.sh (AI Instance)
-    
-    set -e
-    
-    echo "=== FastAPI 긴급 롤백 시작 ==="
-    echo "시간: $(date)"
-    
-    APP_DIR="/app/ai-server"
-    
-    cd $APP_DIR
-    
-    # 이전 버전 확인 및 복원
-    echo "최근 커밋 히스토리:"
-    git log --oneline -5
-    
-    echo "이전 커밋으로 복원 중..."
-    git checkout HEAD~1
-    
-    # 의존성 재설치
-    source venv/bin/activate
-    pip install -r requirements.txt --quiet
-    
-    # 서비스 재시작
-    sudo systemctl restart fastapi
-    
-    # 헬스체크
-    echo "헬스체크 대기 중..."
-    sleep 5
+**다운타임: 1-2분**
+
+| 구분 | 예상 시간 | 산정 근거 |
+|------|:---------:|----------|
+| 서비스 재시작 | 5-10초 | Uvicorn worker 프로세스 종료 및 재시작. Python 인터프리터 초기화 포함 ([Uvicorn Deployment](https://www.uvicorn.org/deployment/)) |
+| FastAPI 기동 | 3-5초 | 의존성 로딩 + 라우터 등록. Spring Boot 대비 경량 프레임워크로 빠른 시작 ([FastAPI Deployment](https://fastapi.tiangolo.com/deployment/)) |
+| 모델 로딩 | 30초-1분 | LangChain + ChromaDB 초기화. 벡터 인덱스 메모리 로딩 시간 포함 |
+| 헬스체크 안정화 | 10-20초 | GPU 워밍업 및 첫 추론 준비 |
+
+> **참고**: 의존성 설치(`pip install`)는 서비스 중단 전에 수행되므로 다운타임에 포함되지 않음
+
+| 단계 | 작업 | 명령어 | 예상 시간 | 실패 시 대응 |
+|:----:|------|--------|:---------:|--------------|
+| 1 | AI 인스턴스 접속 | `ssh ai-server` | 30초 | SSM Session Manager 사용 |
+| 2 | 코드 Pull | `cd /app/ai-server && git pull origin main` | 30초 | 충돌 시 수동 해결 |
+| 3 | 가상환경 활성화 | `source venv/bin/activate` | 5초 | venv 재생성 |
+| 4 | 의존성 설치 | `pip install -r requirements.txt` | 2분 | 캐시 삭제 후 재시도 |
+| 5 | 서비스 재시작 | `sudo systemctl restart fastapi` | 30초 | 로그 확인 |
+| 6 | 헬스체크 | `curl -s localhost:8000/health` | 30초 | 30초 대기 후 재확인 |
+| 7 | AI 기능 테스트 | 계약서 분석 API 호출 테스트 | 2분 | 롤백 |
+
+<details>
+<summary>실패 대응 전략 상세</summary>
+
+| 단계 | 실패 유형 | 대응 행동 | 근거 |
+|:----:|----------|----------|------|
+| 1 | SSH 접속 실패 | SSM Session Manager 사용 | 네트워크 이슈 또는 SSH 키 문제. SSM은 AWS 콘솔 기반으로 별도 인증 |
+| 2 | git 충돌 | 수동 해결 | 자동 머지 실패 시 코드 무결성 보장 불가 |
+| 3 | venv 활성화 실패 | venv 재생성 | 가상환경 손상 시 `python -m venv venv`로 재생성 |
+| 4 | pip install 실패 | 캐시 삭제 후 재시도 | `pip cache purge` 후 재시도. 의존성 충돌 시 버전 고정 확인 |
+| 5 | 서비스 재시작 실패 | 로그 확인 | `journalctl -u fastapi -n 50`으로 원인 파악. 포트 충돌, 권한 문제 등 |
+| 6 | 헬스체크 실패 | 30초 대기 후 재확인 | 모델 로딩 시간 고려. 3회 실패 시 로그 확인 |
+| 7 | AI 기능 실패 | 롤백 | 추론 실패는 사용자 영향 직접적. 빠른 롤백으로 복구 |
+
+</details>
+
+**롤백 트리거 조건**:
+
+| 단계 | 롤백 조건 | 롤백 범위 | 판단 기준 |
+|:----:|----------|----------|----------|
+| 5 | 서비스 시작 실패 | 코드 롤백 | `git checkout HEAD~1` 후 서비스 재시작 |
+| 6 | 헬스체크 3회 연속 실패 | 코드 롤백 | 30초 간격 3회 `/health` 체크 실패 시 |
+| 7 | 계약서 분석 API 실패 | 코드 롤백 | 핵심 AI 기능 불가 = 서비스 가치 없음 |
+| 7 | 응답시간 30초 초과 | 모니터링 후 판단 | AI 작업 특성상 긴 응답 허용, 단 60초 초과 시 롤백 |
+| 7 | GPU OOM 에러 | 코드 롤백 + 인스턴스 재시작 | 메모리 누수 또는 모델 크기 문제. 인스턴스 레벨 복구 필요 |
+
+<details>
+<summary>FastAPI 배포 스크립트</summary>
+
+```bash
+#!/bin/bash
+# /app/scripts/deploy_ai_server.sh (AI Instance에서 실행)
+
+echo "=== FastAPI AI 서버 배포 시작 ==="
+echo "현재 시간: $(date)"
+
+cd /app/ai-server
+
+# 코드 업데이트
+git fetch origin
+git pull origin main
+
+# 가상환경 활성화 및 의존성 설치
+source venv/bin/activate
+pip install -r requirements.txt --quiet
+
+# 서비스 재시작
+sudo systemctl restart fastapi
+
+# 헬스체크 (최대 30초 대기)
+echo "헬스체크 대기 중..."
+for i in {1..6}; do
     if curl -s localhost:8000/health | grep -q "ok"; then
-        echo "롤백 완료 - 서버 정상"
-    else
-        echo "롤백 후 서버 상태 확인 필요"
+        echo "FastAPI 서버 정상 기동"
+        break
     fi
-    ```
-    
+    sleep 5
+done
 
-- **FastAPI 배포 체크리스트**
-    - **배포 전**
-        - [ ]  main 브랜치 최신화 확인
-        - [ ]  배포할 커밋 확인 (`git log -1`)
-        - [ ]  `.env` 파일 변경사항 확인
-        - [ ]  `requirements.txt` 의존성 변경 유무
-    - **배포 중**
-        - [ ]  AI 인스턴스 접속 성공
-        - [ ]  코드 Pull 성공 (충돌 없음)
-        - [ ]  가상환경 활성화
-        - [ ]  의존성 설치 완료
-        - [ ]  서비스 재시작 (`systemctl restart fastapi`)
-    - **배포 후**
-        - [ ]  `/health` 응답 확인
-        - [ ]  AI 기능 수동 테스트
-            - 계약서 분석 API 호출
-            - 체크리스트 생성 테스트
-        - [ ]  에러 로그 확인 (`journalctl -u fastapi -f`)
-        - [ ]  배포 완료 공지
-        - [ ]  배포 기록 작성 (날짜, 버전, 변경사항)
+# 간단한 AI 기능 테스트
+echo "AI 기능 테스트..."
+curl -s -X POST localhost:8000/api/v1/analyze \
+    -H "Content-Type: application/json" \
+    -d '{"text": "테스트 계약서 내용"}' | head -c 100
 
-### D.**전체 배포 (Full Deploy)**
+echo ""
+echo "=== FastAPI 배포 완료 ==="
+```
+
+</details>
+
+<details>
+<summary>FastAPI 롤백 스크립트</summary>
+
+```bash
+#!/bin/bash
+# /app/scripts/rollback_ai.sh (AI Instance)
+
+set -e
+
+echo "=== FastAPI 긴급 롤백 시작 ==="
+echo "시간: $(date)"
+
+APP_DIR="/app/ai-server"
+
+cd $APP_DIR
+
+# 이전 버전 확인 및 복원
+echo "최근 커밋 히스토리:"
+git log --oneline -5
+
+echo "이전 커밋으로 복원 중..."
+git checkout HEAD~1
+
+# 의존성 재설치
+source venv/bin/activate
+pip install -r requirements.txt --quiet
+
+# 서비스 재시작
+sudo systemctl restart fastapi
+
+# 헬스체크
+echo "헬스체크 대기 중..."
+sleep 5
+if curl -s localhost:8000/health | grep -q "ok"; then
+    echo "롤백 완료 - 서버 정상"
+else
+    echo "롤백 후 서버 상태 확인 필요"
+fi
+```
+
+</details>
+
+<details>
+<summary>FastAPI 배포 체크리스트</summary>
+
+**배포 전**
+- [ ] main 브랜치 최신화 확인
+- [ ] 배포할 커밋 확인 (`git log -1`)
+- [ ] `.env` 파일 변경사항 확인
+- [ ] `requirements.txt` 의존성 변경 유무
+
+**배포 중**
+- [ ] AI 인스턴스 접속 성공
+- [ ] 코드 Pull 성공 (충돌 없음)
+- [ ] 가상환경 활성화
+- [ ] 의존성 설치 완료
+- [ ] 서비스 재시작 (`systemctl restart fastapi`)
+
+**배포 후**
+- [ ] `/health` 응답 확인
+- [ ] AI 기능 수동 테스트 (계약서 분석 API, 체크리스트 생성)
+- [ ] 에러 로그 확인 (`journalctl -u fastapi -f`)
+- [ ] 배포 완료 공지
+- [ ] 배포 기록 작성 (날짜, 버전, 변경사항)
+
+</details>
+
+---
+
+### D. 전체 배포 (Full Deploy)
 
 모든 컴포넌트를 순차적으로 배포하는 경우:
 
@@ -722,15 +837,15 @@ ssh ai-server '/app/scripts/deploy_ai_server.sh'
 echo "=========================================="
 echo "  전체 배포 완료"
 echo "=========================================="
-
 ```
 
-| **배포 유형** | **총 소요시간** | **다운타임** |
-| --- | --- | --- |
+| 배포 유형 | 총 소요시간 | 다운타임 |
+|----------|:-----------:|:--------:|
 | React만 | 5분 | 0분 |
-| Spring Boot만 | 15분 | 3-5분 |
+| Spring Boot만 | 12분 | 3-5분 |
 | FastAPI만 | 8분 | 1-2분 |
-| **전체 배포** | **28분** | **3-5분** (Spring Boot만) |
+| **전체 배포** | **25분** | **3-5분** (Spring Boot만) |
+
 
 ## 4. 추가자료 (옵션)
 <details>

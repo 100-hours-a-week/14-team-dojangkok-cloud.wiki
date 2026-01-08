@@ -1,17 +1,35 @@
-- [[Home]]
-- 설계주차 문서
-  - [[Step1 : 빅뱅 방식 수작업 배포]]
-  - [[Step2 : CI 파이프라인 구축]]
-  - [[Step3 : CD 파이프라인 구축]]
-- 참조용 문서
-  - [[Web Server 관련 의사결정 기록]]
-  - [[AI Server CI 설정 가이드]]
-  - [[AI Server CD 설정 가이드]]
-  - [[Backend CI 설정 가이드]]
-  - [[Backend CD 설정 가이드]]
-  - [[Frontend CI 설정 가이드]]
-  - [[Frontend CD 설정 가이드]]
-- 회의록
-  - [[클라우드 파트 회의록 모음]]
-  - [[0106‐클라우드 설계 과제 회의록]]
+<h1><a href="https://github.com/100-hours-a-week/14-team-DojangKok-cloud/wiki">Home</h1>
+<h3>설계주차 문서</h3>
+<details>
+<summary>설계주차 문서</summary>
+<ul>
+<li>[[Step1 : 빅뱅 방식 수작업 배포]]</li>
+<li>[[Step2 : CI 파이프라인 구축]]</li>
+<li>[[Step3 : CD 파이프라인 구축]]</li>
+</ul>
+</details>
+
+<h3>참조 문서</h3>
+<details>
+<summary>참조 문서</summary>
+<ul>
+<li>[[Web Server 관련 의사결정 기록]]</li>
+<li>[[AI Server CI 설정 가이드]]</li>
+<li>[[AI Server CD 설정 가이드]]</li>
+<li>[[Backend CI 설정 가이드]]</li>
+<li>[[Backend CD 설정 가이드]]</li>
+<li>[[Frontend CI 설정 가이드]]</li>
+<li>[[Frontend CD 설정 가이드]]</li>
+</ul>
+</details>
+
+<h3>회의록</h3>
+<details>
+<summary>회의록</summary>
+<ul>
+<li>[[클라우드 파트 회의록 모음]]</li>
+<li>[[0106‐클라우드 설계 과제 회의록]]</li>
+</ul>
+</details>
+
  

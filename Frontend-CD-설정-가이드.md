@@ -3,7 +3,7 @@
 - 작성일: 2026-01-08
 - 최종수정일: 2026-01-08
 
----
+<br>
 
 ## 목차
 
@@ -16,7 +16,7 @@
 7. [실패 시 대응](#7-실패-시-대응)
 8. [서버 설정](#8-서버-설정)
 
----
+<br>
 
 ## 1. 개요
 
@@ -44,7 +44,7 @@
 
 > Frontend는 정적 파일 서빙이므로 서비스 재시작 없이 파일 교체만으로 배포가 완료된다.
 
----
+<br>
 
 ## 2. CD 워크플로우 파일
 
@@ -57,12 +57,11 @@
 
 ```yaml
 # =============================================================================
-# Frontend CD Workflow (with Auto Rollback)
+# Frontend CD Workflow
 # =============================================================================
 # 목적: main 브랜치의 빌드 아티팩트를 EC2 서버에 배포
 # 트리거: 수동 실행 (workflow_dispatch)
 # 전제조건: CI에서 빌드 아티팩트가 업로드되어 있어야 함
-# 특징: 헬스체크 실패 시 자동으로 이전 버전으로 롤백
 # =============================================================================
 
 name: Frontend CD
@@ -110,13 +109,7 @@ jobs:
           color: 0xffaa00
 
       # -----------------------------------------------------------------------
-      # Step 2: 코드 체크아웃
-      # -----------------------------------------------------------------------
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # -----------------------------------------------------------------------
-      # Step 3: CI 빌드 아티팩트 다운로드
+      # Step 2: CI 빌드 아티팩트 다운로드
       # -----------------------------------------------------------------------
       - name: Download build artifact
         uses: dawidd6/action-download-artifact@v3
@@ -203,7 +196,7 @@ jobs:
             echo "=== Frontend 배포 완료 ==="
 
       # -----------------------------------------------------------------------
-      # Step 7: 헬스체크 (실패해도 워크플로우 계속 진행)
+      # Step 7: 헬스체크
       # -----------------------------------------------------------------------
       - name: Health check
         id: healthcheck
@@ -233,83 +226,7 @@ jobs:
             exit 1
 
       # -----------------------------------------------------------------------
-      # Step 8: 자동 롤백 (헬스체크 실패 시에만 실행)
-      # -----------------------------------------------------------------------
-      - name: Auto Rollback
-        id: rollback
-        if: steps.healthcheck.outcome == 'failure'
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            set -e
-
-            echo "=== 자동 롤백 시작 ==="
-
-            # 1. 최신 백업 경로 확인
-            if [ ! -f /tmp/frontend-latest-backup ]; then
-              echo "백업 정보가 없습니다. 수동 롤백이 필요합니다."
-              exit 1
-            fi
-
-            BACKUP_DIR=$(cat /tmp/frontend-latest-backup)
-
-            if [ ! -d "$BACKUP_DIR" ] || [ -z "$(ls -A $BACKUP_DIR)" ]; then
-              echo "백업 디렉토리가 비어있거나 존재하지 않습니다: $BACKUP_DIR"
-              exit 1
-            fi
-
-            echo "롤백 소스: $BACKUP_DIR"
-
-            # 2. 배포 디렉토리 복원
-            echo "백업에서 복원 중..."
-            sudo rm -rf ${{ env.DEPLOY_PATH }}/*
-            sudo cp -r "$BACKUP_DIR"/* ${{ env.DEPLOY_PATH }}/
-
-            # 3. 권한 설정
-            sudo chown -R www-data:www-data ${{ env.DEPLOY_PATH }}
-            sudo chmod -R 755 ${{ env.DEPLOY_PATH }}
-
-            # 4. Nginx 리로드
-            echo "Nginx 리로드 중..."
-            sudo nginx -t && sudo nginx -s reload
-
-            echo "=== 자동 롤백 완료 ==="
-
-      # -----------------------------------------------------------------------
-      # Step 9: 롤백 후 헬스체크
-      # -----------------------------------------------------------------------
-      - name: Post-rollback Health check
-        id: rollback_healthcheck
-        if: steps.healthcheck.outcome == 'failure'
-        continue-on-error: true
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            echo "롤백 후 헬스체크 실행 중..."
-
-            for i in {1..3}; do
-              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost)
-
-              if [ "$HTTP_STATUS" -eq 200 ]; then
-                echo "롤백 후 헬스체크 성공 (HTTP $HTTP_STATUS)"
-                exit 0
-              fi
-
-              echo "대기 중... ($i/3) - HTTP $HTTP_STATUS"
-              sleep 5
-            done
-
-            echo "롤백 후에도 헬스체크 실패 - 수동 개입 필요"
-            exit 1
-
-      # -----------------------------------------------------------------------
-      # Step 10: Discord 성공 알림
+      # Step 8: Discord 성공 알림
       # -----------------------------------------------------------------------
       - name: Discord - Deploy Success
         if: steps.healthcheck.outcome == 'success'
@@ -324,48 +241,29 @@ jobs:
           color: 0x00ff00
 
       # -----------------------------------------------------------------------
-      # Step 11: Discord 롤백 성공 알림
+      # Step 9: Discord 실패 알림
       # -----------------------------------------------------------------------
-      - name: Discord - Rollback Success
-        if: steps.healthcheck.outcome == 'failure' && steps.rollback_healthcheck.outcome == 'success'
+      - name: Discord - Deploy Failed
+        if: steps.healthcheck.outcome == 'failure'
         uses: sarisia/actions-status-discord@v1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
-          title: "Frontend 자동 롤백 완료"
+          title: "Frontend 배포 실패 - 수동 롤백 필요"
           description: |
             **Branch**: ${{ github.ref_name }}
             **Triggered by**: ${{ github.actor }}
-            헬스체크 실패로 이전 버전으로 롤백되었습니다.
-            원인 분석이 필요합니다.
-          color: 0xff9900
-
-      # -----------------------------------------------------------------------
-      # Step 12: Discord 롤백 실패 알림 (긴급)
-      # -----------------------------------------------------------------------
-      - name: Discord - Rollback Failed
-        if: steps.healthcheck.outcome == 'failure' && steps.rollback_healthcheck.outcome == 'failure'
-        uses: sarisia/actions-status-discord@v1
-        with:
-          webhook: ${{ secrets.DISCORD_WEBHOOK }}
-          title: "Frontend 롤백 실패 - 긴급 대응 필요"
-          description: |
-            **Branch**: ${{ github.ref_name }}
-            **Triggered by**: ${{ github.actor }}
-            자동 롤백 후에도 서비스가 정상화되지 않았습니다.
-            즉시 수동 개입이 필요합니다!
+            헬스체크 실패. 수동 롤백이 필요합니다.
           color: 0xff0000
 
       # -----------------------------------------------------------------------
-      # Step 13: 워크플로우 최종 결과 처리
+      # Step 10: 헬스체크 실패 시 워크플로우 실패 처리
       # -----------------------------------------------------------------------
-      - name: Final status check
-        if: steps.healthcheck.outcome == 'failure' && steps.rollback_healthcheck.outcome == 'failure'
-        run: |
-          echo "배포 및 롤백 모두 실패 - 수동 개입 필요"
-          exit 1
+      - name: Fail workflow on health check failure
+        if: steps.healthcheck.outcome == 'failure'
+        run: exit 1
 ```
 
----
+<br>
 
 ## 3. GitHub Secrets 설정
 
@@ -382,7 +280,7 @@ Repository → Settings → Secrets and variables → Actions
 | `SSH_PRIVATE_KEY` | SSH 프라이빗 키 (전체 내용) | `-----BEGIN OPENSSH...` |
 | `DISCORD_WEBHOOK` | Discord 웹훅 URL | `https://discord.com/api/webhooks/...` |
 
----
+<br>
 
 ## 4. CD 흐름
 
@@ -401,15 +299,10 @@ flowchart TD
     H --> I[Nginx 리로드]
     I --> J[헬스체크]
     J -->|성공| Y[Discord 성공 알림]
-    J -->|실패| K[자동 롤백]
-    K --> L[백업에서 복원]
-    L --> M[Nginx 리로드]
-    M --> N[롤백 후 헬스체크]
-    N -->|성공| W[Discord 롤백 완료 알림]
-    N -->|실패| V[Discord 긴급 알림 - 수동 개입 필요]
+    J -->|실패| X[Discord 실패 알림 - 수동 롤백 필요]
 ```
 
----
+<Br>
 
 ## 5. 예상 소요 시간
 
@@ -422,35 +315,22 @@ flowchart TD
 | EC2 배포 (백업 + 교체) | ~20초 | 파일 복사 시간 |
 | Nginx 리로드 | ~5초 | |
 | 헬스체크 | ~5초 | 최대 15초 (3회 재시도) |
-| **총합 (성공 시)** | **~2분** | 다운타임 0분 |
-| **총합 (롤백 시)** | **~3분** | 다운타임 0분 |
+| **총합** | **~2분** | 다운타임 0분 |
 
 > Frontend는 정적 파일 교체 후 Nginx 리로드만 수행하므로 **다운타임이 없다**.
 
----
+<br>
 
 ## 6. 롤백 절차
 
-> 자동 롤백의 필요성과 방식 선택 이유는 [CD Overview - 자동 롤백](../technical/cd_overview_v1_5_0.md#6-자동-롤백) 참조
-
-### 자동 롤백
-
-헬스체크 실패 시 워크플로우가 자동으로 롤백을 수행:
-1. 최신 백업 경로 확인 (`/tmp/frontend-latest-backup`)
-2. 배포 디렉토리 복원
-3. 권한 설정
-4. Nginx 리로드
-5. 롤백 후 헬스체크
-6. Discord 알림
-
-### 자동 백업 위치
+### 백업 위치
 ```
 /var/www/backup/frontend/YYYYMMDD_HHMMSS/
 ```
 - 매 배포 시 자동 백업 생성
 - 최근 5개 백업만 유지
 
-### 수동 롤백 방법 (자동 롤백 실패 시)
+### 수동 롤백 방법
 
 ```bash
 # 1. SSH 접속
@@ -472,7 +352,7 @@ sudo nginx -s reload
 curl http://localhost
 ```
 
----
+<Br>
 
 ## 7. 실패 시 대응
 
@@ -484,8 +364,8 @@ curl http://localhost
 - **원인**: EC2 보안 그룹 설정, SSH 키 불일치
 - **해결**: 보안 그룹에서 GitHub Actions IP 대역 허용 확인
 
-### 헬스체크 실패 (자동 롤백 실행됨)
-- **확인사항**: Discord 롤백 알림 확인
+### 헬스체크 실패
+- **확인사항**: Discord 실패 알림 확인
 - **원인 분석**:
   ```bash
   # Nginx 에러 로그 확인
@@ -494,19 +374,9 @@ curl http://localhost
   # 배포된 파일 확인
   ls -la /var/www/dojangkok/
   ```
+- **수동 롤백**: 6장 롤백 절차 참조
 
-### 롤백 후에도 헬스체크 실패
-- **긴급 대응**: Discord 긴급 알림 수신 후 즉시 대응
-- **해결**:
-  ```bash
-  # Nginx 상태 확인
-  sudo systemctl status nginx
-
-  # 다른 백업 버전으로 수동 롤백 시도
-  ls -la /var/www/backup/frontend/
-  ```
-
----
+<Br>
 
 ## 8. 서버 설정
 
@@ -534,7 +404,7 @@ server {
 }
 ```
 
----
+<Br>
 
 ## 향후 추가 예정
 

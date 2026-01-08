@@ -161,7 +161,7 @@
 
 위의 3가지 제약조건을 기준으로 총 7개의 Web Server 를 비교한 뒤, Nginx로 결정했습니다.
 
--> [Web Server 관련 의사결정 세부내용](https://github.com/100-hours-a-week/14-team-DojangKok-cloud/wiki/Step1-%E2%80%90-Web-Server-%EA%B4%80%EB%A0%A8-%EC%9D%98%EC%82%AC%EA%B2%B0%EC%A0%95-%EA%B8%B0%EB%A1%9D)
+-> [Web Server 관련 의사결정 세부내용](https://github.com/100-hours-a-week/14-team-DojangKok-cloud/wiki/Web-Server-%EA%B4%80%EB%A0%A8-%EC%9D%98%EC%82%AC%EA%B2%B0%EC%A0%95-%EA%B8%B0%EB%A1%9D)
 
 그리고 팀 내 인프라 담당자들이 가장 익숙하고 운영 경험이 많은 웹 서버 기술로, 설정 오류나 장애 발생 시 대응 속도와 품질 측면에서 리스크를 최소화할 수 있다.
 

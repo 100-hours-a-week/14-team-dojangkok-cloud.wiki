@@ -2,9 +2,6 @@
 
 - 작성일: 2026-01-08
 - 최종수정일: 2026-01-08
-- 작성자: DevOps
-- 상태: draft
-- 관련문서: `./ci_overview_v1_1_0.md`, `../cicd/fe-cd_v1_3_0.md`, `../cicd/be-cd_v1_3_0.md`, `../cicd/ai-cd_v1_3_0.md`
 <br>
 
 ## 목차

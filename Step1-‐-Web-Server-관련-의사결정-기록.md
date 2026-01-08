@@ -12,7 +12,7 @@
 3. MySQL DB: 3GB (InnoDB Buffer Pool 기준)
 -> [합계: 6GB]
 
-즉, Web Server 없이도 이미 6GB가 필수적인 상황이다.
+즉, Web Server 없이도 이미 6GB가 필요한 상황이다.
 전체 8GB 메모리 중 남은 2GB에서, OS 차원의 Page Cache(I/O 성능 향상) 확보와 MySQL Connection Overhead 등을 고려하여
 최소 1.5GB의 안전 마진을 남겨두어야 한다. 따라서 Web Server가 사용할 수 있는 가용 메모리 한도를 최대 500MB로 제한했다.
 ```

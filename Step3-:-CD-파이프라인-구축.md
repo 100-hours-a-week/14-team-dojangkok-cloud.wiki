@@ -542,7 +542,7 @@ npm run build            # Frontend
 
 이 문서는 CD 개요를 다룬다. 각 서버별 구체적인 CD 설정은 아래 문서를 참고:
 
-- Frontend: [Frontend CD 설정 가이드](Frontend CD 설정 가이드)
-- Backend: [Backend CD 설정 가이드](Backend CD 설정 가이드)
-- AI Server: [AI Server CD 설정 가이드](AI Server CD 설정 가이드)
+- Frontend: [[Frontend CD 설정 가이드]]
+- Backend: [[Backend CD 설정 가이드]]
+- AI Server: [[AI Server CD 설정 가이드]]
 

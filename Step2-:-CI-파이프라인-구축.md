@@ -452,16 +452,9 @@ GitHub Repository → Settings → Branches → Branch protection rules
 
 이 문서는 CI 개요를 다룬다. 각 서버별 구체적인 CI 설정은 아래 문서를 참고:
 
-- Frontend: `../cicd/fe-ci_v1_2_0.md`
-- Backend: `../cicd/be-ci_v1_2_0.md`
-- AI Server: `../cicd/ai-ci_v1_2_0.md`
-
-CD(Continuous Deployment)는 아래 문서를 참고:
-
-- CD 개요: `./cd_overview_v1_3_0.md`
-- Frontend CD: `../cicd/fe-cd_v1_2_0.md`
-- Backend CD: `../cicd/be-cd_v1_2_0.md`
-- AI Server CD: `../cicd/ai-cd_v1_2_0.md`
+- Frontend: [[Frontend Server CI 설정 가이드]]
+- Backend: [[Backend Server CI 설정 가이드]]
+- AI Server: [[AI Server CI 설정 가이드]]
 
 <br>
 

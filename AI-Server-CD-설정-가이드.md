@@ -3,8 +3,6 @@
 - 작성일: 2026-01-08
 - 최종수정일: 2026-01-08
 
----
-
 ## 목차
 
 1. [개요](#개요)
@@ -19,7 +17,7 @@
 10. [3개 서버 CD 비교](#3개-서버-cd-비교)
 11. [향후 계획](#향후-계획)
 
----
+<br>
 
 ## 개요
 
@@ -34,9 +32,8 @@
 | 프레임워크 | FastAPI |
 | 런타임 | Python 3.11 |
 | 프로세스 관리 | systemd |
-| 인프라 | EC2 Instance (타입 미정) |
+| 인프라 |  GPU Instance |
 
-> **참고**: 인스턴스 타입 (On-Demand / Spot)은 미정 상태입니다.
 
 ### 배포 방식 요약
 
@@ -47,7 +44,7 @@
 | 다운타임 | ~30초 (서비스 재시작 시간) |
 | 롤백 방식 | git checkout (이전 커밋 복원) |
 
----
+<br>
 
 ## CD 워크플로우 파일
 
@@ -60,12 +57,11 @@
 
 ```yaml
 # =============================================================================
-# AI Server CD Workflow (with Auto Rollback)
+# AI Server CD Workflow
 # =============================================================================
 # 목적: main 브랜치의 코드를 EC2 서버에 배포
 # 트리거: 수동 실행 (workflow_dispatch)
 # 특이사항: Python은 빌드 아티팩트 없이 git pull로 배포
-# 특징: 헬스체크 실패 시 자동으로 이전 커밋으로 롤백
 # =============================================================================
 
 name: AI Server CD
@@ -160,7 +156,7 @@ jobs:
             echo "=== AI Server 배포 완료 ==="
 
       # -----------------------------------------------------------------------
-      # Step 3: 헬스체크 (실패해도 워크플로우 계속 진행)
+      # Step 3: 헬스체크
       # -----------------------------------------------------------------------
       - name: Health check
         id: healthcheck
@@ -190,85 +186,7 @@ jobs:
             exit 1
 
       # -----------------------------------------------------------------------
-      # Step 4: 자동 롤백 (헬스체크 실패 시에만 실행)
-      # -----------------------------------------------------------------------
-      - name: Auto Rollback
-        id: rollback
-        if: steps.healthcheck.outcome == 'failure'
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.AI_EC2_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            set -e
-
-            echo "=== 자동 롤백 시작 ==="
-
-            cd ${{ env.APP_PATH }}
-
-            # 1. 이전 커밋 해시 확인
-            if [ ! -f /tmp/ai-server-previous-commit ]; then
-              echo "❌ 이전 커밋 정보가 없습니다. 수동 롤백이 필요합니다."
-              exit 1
-            fi
-
-            PREVIOUS_COMMIT=$(cat /tmp/ai-server-previous-commit)
-            echo "롤백 대상 커밋: $PREVIOUS_COMMIT"
-
-            # 2. 이전 커밋으로 체크아웃
-            echo "이전 버전으로 롤백 중..."
-            git checkout $PREVIOUS_COMMIT
-
-            # 3. 가상환경 활성화
-            source ${{ env.VENV_PATH }}/bin/activate
-
-            # 4. 의존성 재설치 (requirements.txt가 변경되었을 수 있음)
-            echo "의존성 재설치 중..."
-            pip install -r requirements.txt --quiet
-
-            # 5. 서비스 재시작
-            echo "서비스 재시작 중..."
-            sudo systemctl restart ${{ env.SERVICE_NAME }}
-
-            # 6. 서비스 시작 대기
-            echo "서비스 시작 대기 중... (15초)"
-            sleep 15
-
-            echo "=== 자동 롤백 완료 ==="
-
-      # -----------------------------------------------------------------------
-      # Step 5: 롤백 후 헬스체크
-      # -----------------------------------------------------------------------
-      - name: Post-rollback Health check
-        id: rollback_healthcheck
-        if: steps.healthcheck.outcome == 'failure'
-        continue-on-error: true
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.AI_EC2_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            echo "롤백 후 헬스체크 실행 중..."
-
-            for i in {1..3}; do
-              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health 2>/dev/null || echo "000")
-
-              if [ "$HTTP_STATUS" -eq 200 ]; then
-                echo "✅ 롤백 후 헬스체크 성공 (HTTP $HTTP_STATUS)"
-                exit 0
-              fi
-
-              echo "대기 중... ($i/3) - HTTP $HTTP_STATUS"
-              sleep 5
-            done
-
-            echo "❌ 롤백 후에도 헬스체크 실패 - 수동 개입 필요"
-            exit 1
-
-      # -----------------------------------------------------------------------
-      # Step 6: 서비스 상태 확인 (헬스체크 성공 시에만)
+      # Step 4: 서비스 상태 확인 (헬스체크 성공 시에만)
       # -----------------------------------------------------------------------
       - name: Check service status
         if: steps.healthcheck.outcome == 'success'
@@ -287,7 +205,7 @@ jobs:
             git log -1 --oneline
 
       # -----------------------------------------------------------------------
-      # Step 7: Discord 성공 알림
+      # Step 5: Discord 성공 알림
       # -----------------------------------------------------------------------
       - name: Discord - Deploy Success
         if: steps.healthcheck.outcome == 'success'
@@ -302,48 +220,29 @@ jobs:
           color: 0x00ff00
 
       # -----------------------------------------------------------------------
-      # Step 8: Discord 롤백 성공 알림
+      # Step 6: Discord 실패 알림
       # -----------------------------------------------------------------------
-      - name: Discord - Rollback Success
-        if: steps.healthcheck.outcome == 'failure' && steps.rollback_healthcheck.outcome == 'success'
+      - name: Discord - Deploy Failed
+        if: steps.healthcheck.outcome == 'failure'
         uses: sarisia/actions-status-discord@v1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
-          title: "AI Server 자동 롤백 완료"
+          title: "AI Server 배포 실패 - 수동 롤백 필요"
           description: |
             **Branch**: ${{ github.ref_name }}
             **Triggered by**: ${{ github.actor }}
-            ⚠️ 헬스체크 실패로 이전 버전으로 롤백되었습니다.
-            원인 분석이 필요합니다.
-          color: 0xff9900
-
-      # -----------------------------------------------------------------------
-      # Step 9: Discord 롤백 실패 알림 (긴급)
-      # -----------------------------------------------------------------------
-      - name: Discord - Rollback Failed
-        if: steps.healthcheck.outcome == 'failure' && steps.rollback_healthcheck.outcome == 'failure'
-        uses: sarisia/actions-status-discord@v1
-        with:
-          webhook: ${{ secrets.DISCORD_WEBHOOK }}
-          title: "AI Server 롤백 실패 - 긴급 대응 필요"
-          description: |
-            **Branch**: ${{ github.ref_name }}
-            **Triggered by**: ${{ github.actor }}
-            🚨 자동 롤백 후에도 서비스가 정상화되지 않았습니다.
-            즉시 수동 개입이 필요합니다!
+            헬스체크 실패. 수동 롤백이 필요합니다.
           color: 0xff0000
 
       # -----------------------------------------------------------------------
-      # Step 10: 워크플로우 최종 결과 처리
+      # Step 7: 헬스체크 실패 시 워크플로우 실패 처리
       # -----------------------------------------------------------------------
-      - name: Final status check
-        if: steps.healthcheck.outcome == 'failure' && steps.rollback_healthcheck.outcome == 'failure'
-        run: |
-          echo "배포 및 롤백 모두 실패 - 수동 개입 필요"
-          exit 1
+      - name: Fail workflow on health check failure
+        if: steps.healthcheck.outcome == 'failure'
+        run: exit 1
 ```
 
----
+<br>
 
 ## GitHub Secrets 설정
 
@@ -371,16 +270,10 @@ flowchart TD
     G --> H[서비스 재시작]
     H --> I[헬스체크]
     I -->|성공| Y[Discord 성공 알림]
-    I -->|실패| J[자동 롤백]
-    J --> K[git checkout 이전 커밋]
-    K --> L[pip install]
-    L --> M[서비스 재시작]
-    M --> N[롤백 후 헬스체크]
-    N -->|성공| W[Discord 롤백 완료 알림]
-    N -->|실패| V[Discord 긴급 알림 - 수동 개입 필요]
+    I -->|실패| X[Discord 실패 알림 - 수동 롤백 필요]
 ```
 
----
+<br>
 
 ## 예상 소요 시간
 
@@ -393,8 +286,7 @@ flowchart TD
 | 서비스 재시작 | ~5초 | systemctl restart 명령 |
 | 서비스 시작 대기 | ~15초 | FastAPI 서버 부팅 |
 | 헬스체크 | ~5초 | 최대 25초 (5회 × 5초 대기) |
-| **총합 (성공 시)** | **~2-3분** | 다운타임 ~30초 |
-| **총합 (롤백 시)** | **~5분** | 다운타임 ~90초 |
+| **총합** | **~2-3분** | 다운타임 ~30초 |
 
 ### pip install 시간 변동성
 
@@ -404,7 +296,7 @@ flowchart TD
 | 마이너 패키지 추가 | ~30초 |
 | 대형 패키지 추가 (torch 등) | ~2-5분 |
 
----
+<br>
 
 ## systemd 서비스 설정
 
@@ -459,23 +351,11 @@ sudo systemctl status dojangkok-ai
 sudo journalctl -u dojangkok-ai -f
 ```
 
----
+<br>
 
 ## 롤백 절차
 
-### 자동 롤백
-
-> 자동 롤백의 필요성과 방식 선택 이유는 [CD Overview - 자동 롤백](../technical/cd_overview_v1_5_0.md#6-자동-롤백) 참조
-
-헬스체크 실패 시 워크플로우가 자동으로 롤백을 수행합니다:
-1. 이전 커밋 해시 확인 (`/tmp/ai-server-previous-commit`)
-2. `git checkout` 이전 커밋
-3. `pip install` 의존성 재설치
-4. 서비스 재시작
-5. 롤백 후 헬스체크
-6. Discord 알림
-
-### 수동 롤백 방법 (자동 롤백 실패 시)
+### 수동 롤백 방법
 
 ```bash
 # 1. SSH 접속
@@ -516,7 +396,7 @@ pip install -r requirements.txt
 sudo systemctl restart dojangkok-ai
 ```
 
----
+<br>
 
 ## 실패 시 대응
 
@@ -559,27 +439,16 @@ sudo systemctl restart dojangkok-ai
   uvicorn main:app --host 0.0.0.0 --port 8000
   ```
 
-### 헬스체크 실패 (자동 롤백 실행됨)
-- **확인사항**: Discord 롤백 알림 확인
+### 헬스체크 실패
+- **확인사항**: Discord 실패 알림 확인
 - **원인 분석**:
   ```bash
   # 로그 확인 (배포했던 새 버전 시점)
   sudo journalctl -u dojangkok-ai --since "10 minutes ago"
   ```
+- **수동 롤백**: 롤백 절차 섹션 참조
 
-### 롤백 후에도 헬스체크 실패
-- **긴급 대응**: Discord 긴급 알림 수신 후 즉시 대응
-- **해결**:
-  ```bash
-  # 서비스 로그 확인
-  sudo journalctl -u dojangkok-ai -n 100 --no-pager
-
-  # 다른 커밋으로 수동 롤백 시도
-  git log --oneline -10
-  git checkout <다른-커밋-해시>
-  ```
-
----
+<br>
 
 ## 환경 변수 관리
 
@@ -604,21 +473,9 @@ ENVIRONMENT=production
 
 > **주의**: .env 파일은 Git에 포함하지 않습니다. 서버에서 직접 관리합니다.
 
----
 
-## 3개 서버 CD 비교
 
-| 항목 | Frontend | Backend | AI Server |
-|------|----------|---------|-----------|
-| 아티팩트 | build/ 폴더 | JAR 파일 | 없음 (git pull) |
-| 배포 방식 | Nginx 디렉토리 교체 | systemd 재시작 | systemd 재시작 |
-| 롤백 방식 | 백업 폴더 복원 | 백업 JAR 복원 | git checkout |
-| 다운타임 | 0분 | ~30초 | ~30초 |
-| 헬스체크 URL | http://localhost | http://localhost:8080/actuator/health | http://localhost:8000/health |
-| CD 소요시간 (성공) | ~2분 | ~2분 | ~2-3분 |
-| CD 소요시간 (롤백) | ~3분 | ~4분 | ~5분 |
-
----
+<br>
 
 ## 향후 계획
 

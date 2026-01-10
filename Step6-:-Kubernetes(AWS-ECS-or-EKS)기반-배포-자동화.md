@@ -1,1 +1,1 @@
-# Kubernetes(AWS ECS or EKS)기반 배포 자동화
+# Step6 : Kubernetes(AWS ECS or EKS)기반 배포 자동화

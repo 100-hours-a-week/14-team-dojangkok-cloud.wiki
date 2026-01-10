@@ -6,6 +6,9 @@
 <li>[[Step1 : 빅뱅 방식 수작업 배포]]</li>
 <li>[[Step2 : CI 파이프라인 구축]]</li>
 <li>[[Step3 : CD 파이프라인 구축]]</li>
+<li>[[Step4 : Docker 컨테이너화 배포]]</li>
+<li>[[Step5 : Kubeadm 오케스트레이션]]</li>
+<li>[[Step6 : Kubernetes(AWS ECS or EKS)기반 배포 자동화]]</li>
 </ul>
 </details>
 

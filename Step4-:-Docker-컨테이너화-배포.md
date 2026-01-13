@@ -5,9 +5,6 @@
 ### [DEV 환경]
 ![DEV Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_dev_architecture.png)
 
-### [PRD 환경]
-![PRD Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_architecture.png)
-
 ---
 
 ## 1. 아키텍처 주요 특징 및 설계 근거

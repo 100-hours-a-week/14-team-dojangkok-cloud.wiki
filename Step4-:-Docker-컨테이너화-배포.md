@@ -6,7 +6,7 @@
 ![DEV Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_dev_architecture.png)
 
 ### [PRD 환경]
-![PRD Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_architecture.png)
+![PRD Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_architecture2.png)
 
 ---
 

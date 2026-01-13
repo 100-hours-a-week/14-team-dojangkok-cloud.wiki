@@ -149,3 +149,654 @@
 
 ---
 
+<br>
+# 6.도장콕 Docker 기술 구성 명세
+
+도장콕 서비스의 Docker 컨테이너화를 위한 기술 구성 명세서.
+
+### 6.1 서비스 구성
+
+| 서비스 | 기술 스택 | 역할 |
+|--------|----------|------|
+| Frontend | Next.js  | 사용자 인터페이스 |
+| Backend | Spring Boot | REST API, 비즈니스 로직 |
+| AI Server | FastAPI + LangChain | AI 오케스트레이션 |
+| Vector DB | ChromaDB | RAG용 벡터 검색 |
+| LLM Server | vLLM + LoRA | LLM 추론 (GPU) |
+
+
+
+### 6.2 인프라 구성
+
+| 항목 | 선택 | 이유 |
+|------|------|------|
+| **아키텍처** | ARM64 (기본) | 20~40% 비용 절감 |
+| **클라우드** | 멀티클라우드 (AWS + GCP) | 관심사 분리, GCP 크레딧 활용 |
+| **예외** | vLLM은 x86_64 | ARM GPU 미지원 |
+
+**멀티클라우드 선택 근거:**
+
+| 근거 | 설명 |
+|------|------|
+| **GCP 크레딧** | 프리티어 크레딧으로 AI/GPU 비용 최적화 |
+| **관심사 분리** | FE/BE(비즈니스) ↔ AI(추론) 도메인 분리 |
+| **장애 격리** | AI 장애 시에도 커뮤니티/집노트 정상 동작 |
+| **운영 인력** | 팀 6명 중 인프라 담당 2명으로 관리 가능  |
+
+
+---
+
+## 7. 컨테이너 구성표
+
+| 서비스명 | 베이스 이미지 | 아키텍처 | 포트 |
+|---------|-------------|----------|------|
+| `frontend` | `node:20-alpine` | ARM64 | 3000 |
+| `backend` | `amazoncorretto:21-alpine` | ARM64 | 8080 |
+| `ai-server` | `python:3.11-slim` | ARM64 | 8100 |
+| `chromadb` | `chromadb/chroma:1.0` | ARM64 | 8000 |
+| `vllm` | `vllm/vllm-openai:v0.4.0` | x86_64 | 8001 |
+| `mysql` | `mysql:8.0` | ARM64 | 3306 |
+| `redis` | `redis:7-alpine` | ARM64 | 6379 |
+
+> 클라우드 배치는 6.2 인프라 전략 참고 (AWS: FE/BE/Redis/MySQL, GCP: AI/Vector/LLM)
+
+---
+
+## 8. 베이스 이미지 선정 근거
+
+### 8.1 Frontend: `node:20-alpine`
+
+| 항목 | 내용 |
+|------|------|
+| **ARM 지원** | ✅ linux/arm64 공식 빌드 |
+| **이미지 크기** | ~180MB (런타임 포함) |
+| **빌드 방식** | 멀티스테이지 (빌드 → 런타임 분리) |
+| **선정 이유** | SSR을 위해 Node.js 런타임 필수 |
+
+**렌더링 전략 (페이지별):**
+
+| 렌더링 | 적용 페이지 | 이유 |
+|--------|------------|------|
+| **SSR** | 매물 상세 | 동적 데이터, SEO 필요 |
+| **ISR** | 매물 목록 | 주기적 재생성, 캐시 활용 |
+| **SSG** | 약관, 온보딩 | 정적 콘텐츠, 빌드 시 생성 |
+
+### 8.2 Backend: `amazoncorretto:21-alpine`
+
+| 항목 | 내용 |
+|------|------|
+| **ARM 지원** | ✅ linux/arm64 공식 빌드 (Graviton 최적화) |
+| **이미지 크기** | ~200MB (JRE 기준) |
+
+Backend는 AWS Graviton(ARM64) 인스턴스에서 운영된다. OpenJDK 배포판 중 Graviton 전용 최적화가 포함된 Amazon Corretto를 선택했다.
+
+**Corretto의 Graviton 최적화:**
+
+| 최적화 | 효과 |
+|--------|------|
+| **Atomic operation 패치** | lock-contention 환경에서 성능 향상 (11.0.9+) |
+| **AES/GCM 하드웨어 가속** | 암호화 연산 3.5~5x 성능 향상 |
+| **Thread.onSpinWait()** | Graviton 전용 스핀락 최적화 |
+
+**암호화가 중요한 이유:**
+
+도장콕은 민감한 부동산 계약 문서를 다룬다.
+
+| 문서 | 포함 정보 | 보호 필요성 |
+|------|----------|------------|
+| 임대차계약서 | 보증금, 월세, 계약 조건 | 금융 정보 |
+| 등기부등본 | 소유자, 권리관계, 주소 | 개인정보 |
+
+개인정보보호법상 개인정보의 네트워크 전송 시 암호화가 의무다. 사용자가 계약서를 업로드/다운로드할 때마다 TLS(HTTPS)를 통해 AES/GCM 암호화가 수행된다. 동시 요청이 증가하면 암호화 연산 부하도 늘어나는데, Graviton 하드웨어 가속이 이를 경감할 수 있다.
+
+**출처:** [AWS Graviton Getting Started - Java](https://github.com/aws/aws-graviton-getting-started/blob/main/java.md)
+
+
+### 8.3 AI Server: `python:3.11-slim`
+
+| 항목 | 내용 |
+|------|------|
+| **ARM 지원** | ✅ Debian 기반 ARM64 네이티브 |
+| **이미지 크기** | ~150MB |
+
+AI Server는 GCP Tau T2A(ARM64)에서 운영되며, LangChain·numpy·chromadb-client 등 AI 라이브러리를 사용한다. 이 라이브러리들은 glibc를 전제하므로, Debian 기반인 `python:3.11-slim`을 선택했다.
+
+numpy, pandas 같은 AI 라이브러리는 내부에 C/Fortran으로 작성된 확장 모듈을 포함한다. Python 패키지 저장소(PyPI)에는 이런 패키지들이 미리 컴파일된 바이너리 형태인 wheel(.whl)로 올라가 있는데, 대부분 glibc 기반 리눅스(manylinux)용으로 빌드되어 있다.
+
+Alpine은 musl libc 기반이라 이 wheel이 호환되지 않는다. 그래서 Alpine에서는 소스 코드를 받아 직접 컴파일해야 하는데, numpy 하나 컴파일하는 데만 수 분이 걸린다. AI Server처럼 의존성이 많은 서비스는 이 빌드 시간이 누적되어 CI/CD 병목이 된다.
+
+slim 이미지는 glibc 기반이므로 PyPI의 wheel을 그대로 설치할 수 있다. 컴파일 없이 바이너리를 풀기만 하면 되니 설치 시간이 수십 분에서 수십 초로 단축된다. 이미지 크기는 Alpine보다 50MB 정도 크지만, CI/CD 속도 개선이 더 실익이 크다.
+
+도장콕 AI Server는 ARM64 인스턴스(GCP Tau T2A)에서 운영된다. PyPI의 wheel은 대부분 x86_64용이지만, numpy, pandas 등 주요 AI 라이브러리는 ARM64(aarch64)용 wheel도 제공한다. LangChain은 순수 Python이라 아키텍처와 무관하다. 도장콕에서 사용하는 핵심 의존성은 모두 ARM64 wheel을 지원하므로, ARM64 환경에서도 컴파일 없이 빠른 설치가 가능하다.
+
+> **참고:** [Using Alpine can make Python Docker builds 50x slower](https://pythonspeed.com/articles/alpine-docker-python/)
+
+### 8.4 ChromaDB: `chromadb/chroma:1.0`
+
+| 항목 | 내용 |
+|------|------|
+| **ARM 지원** | ✅ 1.0부터 안정화된 멀티아키텍처 |
+| **선택 버전** | 1.0.x (2025.03 GA) |
+
+**버전 비교:**
+
+| 버전 | 릴리즈 | 특징 | 비고 |
+|------|--------|------|------|
+| **0.4.x** | 2023~2024 | Python 기반, 안정적 | 레거시, 지원 축소 예정 |
+| **0.5.x** | 2024 후반 | 필터링/결과 순서 변경 | 마이그레이션 필요 |
+| **1.0.x** | 2025.03 | Rust 재작성, 성능 향상 | GA 버전, 권장 |
+
+**0.4.x vs 1.0.x 주요 차이:**
+
+| 항목 | 0.4.x | 1.0.x |
+|------|-------|-------|
+| **코어 엔진** | Python | Rust (성능 향상) |
+| **인증** | 내장 구현 제공 | 외부 구현 필요 |
+| **데이터 경로** | `/chroma/chroma` | `/data` |
+| **API 안정성** | deprecated 다수 | 안정화 |
+
+**1.0.x 선택 이유:**
+- Rust 재작성으로 쿼리/인덱싱 성능 개선
+- GA 버전으로 API 안정화, breaking change 위험 낮음
+- 0.4.x는 지원이 점차 축소될 가능성
+
+> 단, 1.0.x는 인증 구현이 제거되어 별도 설정이 필요하다. 도장콕은 내부 네트워크에서 운영하므로 영향 없음.
+
+**출처:** [ChromaDB Migration Guide](https://docs.trychroma.com/docs/overview/migration)
+
+---
+
+도장콕의 RAG 파이프라인은 계약서/체크리스트 문서를 벡터화하여 검색한다. 예상 문서 규모는 10만 건 이하 수준으로, 분산 처리가 필요한 대규모 워크로드가 아니다.
+
+AI Server가 LangChain을 사용하므로, LangChain 네이티브 통합을 지원하는 ChromaDB를 선택했다. 단일 노드로 충분한 규모에서 Milvus나 Weaviate 같은 분산 DB는 운영 복잡도만 높인다.
+
+**대안 검토:**
+
+| 대안 | 장점 | 미선택 이유 |
+|------|------|------------|
+| **Qdrant** | Rust 네이티브, 50M+ 벡터 고성능 | 10만 건 규모에 과잉, 운영 복잡도 증가 |
+| **LanceDB** | Rust 네이티브, 임베디드/엣지 최적화 | LangChain 통합 성숙도 낮음 |
+| **Pinecone** | 관리형, 자동 스케일링 | SaaS 비용 ($70+/월), 계약서 데이터 외부 전송 |
+| **pgvector** | SQL 친숙, PostgreSQL 확장 | MySQL 사용 중 → DB 이원화 부담 |
+| **Weaviate** | GraphQL API, 모듈식 | 분산/멀티테넌트 기능 과잉 |
+| **Milvus** | 대규모 분산 처리 | Kubernetes 의존, 10만 건에 과잉 |
+
+ChromaDB 1.0도 Rust로 재작성되어 4x 성능 향상을 얻었다. 10만 건 이하 규모에서는 Qdrant/LanceDB와 체감 차이가 없고, LangChain 통합이 가장 성숙하다. 규모가 1000만 건을 넘으면 Qdrant 마이그레이션을 검토한다.
+
+셀프호스팅으로 비용이 0이고, 계약서 데이터가 외부로 나가지 않는다.
+
+### 3.5 vLLM: `vllm/vllm-openai:v0.4.0`
+
+| 항목 | 내용 |
+|------|------|
+| **ARM 지원** | ❌ x86_64 + CUDA 전용 |
+| **API** | OpenAI 호환 |
+
+도장콕은 기능별로 특화된 응답이 필요하다. 체크리스트 생성, 계약서 해설, 리스크 검증은 각각 다른 톤과 형식을 요구한다. 하나의 base 모델에 여러 LoRA 어댑터를 붙여 기능별로 전환하는 방식을 채택했다.
+
+| 기능 | 어댑터 | 역할 |
+|------|--------|------|
+| 체크리스트 생성 | `checklist-lora` | 구조화된 항목 출력 |
+| 계약서 해설 | `contract-lora` | 쉬운 설명 톤 |
+| 리스크 검증 | `risk-lora` | 경고/주의 강조 |
+
+vLLM은 요청별로 어댑터를 선택할 수 있어 이 구조에 적합하다.
+
+```python
+# LangChain에서 어댑터 선택
+ChatOpenAI(base_url="...", model="checklist-lora")
+```
+
+**대안 검토:**
+
+| 대안 | 미선택 이유 |
+|------|------------|
+| TGI (HuggingFace) | 멀티 LoRA 어댑터 지원 제한적 |
+| ollama | 프로덕션 스케일링 한계, API 비표준 |
+| llama.cpp | GPU 최적화 부족, 처리량 낮음 |
+
+> LoRA 없이도 서비스는 동작한다. 단, 품질 목표 달성에는 어댑터가 필요할 것으로 예상한다.
+
+**출처:** [vLLM LoRA Docs](https://docs.vllm.ai/en/stable/features/lora/)
+
+---
+
+## 9. 리소스 할당
+
+### 9.1 목표 수치
+
+**목표: MVP 대비 4배 성장을 견딜 수 있는 구조**
+
+| 항목 | MVP (1단계) | 컨테이너 | 배율 |
+|------|------------|----------|------|
+| **CCU** | 50명 | 200명 | 4x |
+| **QPS** | 100 | 400 | 4x |
+
+**왜 4배인가?**
+
+MVP 목표(CCU 50)는 "시장 가능성이 있는가?"에 대한 답이다. 컨테이너 단계의 목표는 "MVP가 성공했을 때 버틸 수 있는가?"다.
+
+4배는 업계 표준 "헤드룸"(20-50%)과 다른 개념이다. 헤드룸은 일상적 스파이크 대비 버퍼지만, 4배는 **MVP 성공 후 자연스러운 성장 구간을 커버하는 여유분**이다.
+
+| 시나리오 | 예상 배율 | 4배로 대응 가능? |
+|---------|----------|-----------------|
+| 자연 성장 (입소문) | 1.5-2x | ✅ 여유 있음 |
+| 미디어 노출 (기사, 커뮤니티) | 2-4x | ✅ 대응 가능 |
+| 바이럴 (SNS 화제) | 10x+ | ❌ 오토스케일링 필요 |
+
+4배는 "바이럴까지 버티겠다"가 아니라, **"자연 성장 + 미디어 노출 구간에서 안정적으로 운영하고, 그 사이에 다음 단계 인프라를 준비할 시간을 확보한다"**는 의미다.
+
+> MVP 목표 상세 근거: [1단계-빅뱅배포.md](../../1단계-빅뱅배포.md)
+
+### 9.2 컨테이너별 리소스
+
+| 서비스 | Memory | vCPU | 인스턴스 | 산정 근거 |
+|--------|--------|------|----------|----------|
+| `frontend` | 1GB | 1 | m7g.medium (1 vCPU, 4GB) | SSR 렌더링 |
+| `backend` | 2GB | 1 | m7g.medium (1 vCPU, 4GB) | JVM RSS + GC |
+| `ai-server` | 1GB | 2 | n2d-standard-2 (2 vCPU, 8GB) | 오케스트레이션 |
+| `mysql` | 2GB | 1 | m7g.medium (1 vCPU, 4GB) | Buffer Pool 1GB |
+| `redis` | 512MB | 1 | m7g.medium (1 vCPU, 4GB) | 토큰 + 캐싱 |
+| `mongodb` | 2GB | 1 | m7g.medium (1 vCPU, 4GB) | 채팅 메시지 |
+| `chromadb` | 4GB | 2 | n2d-standard-2 (2 vCPU, 8GB) | 벡터 인덱스 |
+| `vllm` | 16GB | 4 | g2-standard-4 + T4 (4 vCPU, 16GB + GPU) | 모델 + KV cache |
+
+> 컨테이너 메모리 제한은 서비스 요구량 기준. 인스턴스 실제 사양이 더 크므로 여유분 존재.
+
+### 9.3 인스턴스 타입 선택 근거
+
+**전 서비스 m계열(non-burstable) 선택**
+
+t계열(burstable)은 비용 효율적이지만 크래딧 소진 시 성능이 급락한다. 도장콕은 현재 단계에서 다음 이유로 전 서비스 m계열을 선택했다:
+
+1. **일관된 성능 보장**: 크래딧 모니터링 없이 예측 가능한 성능
+2. **운영 단순화**: 서비스별로 t/m 구분하는 복잡도 제거
+3. **비용 대비 안정성**: CCU 200 규모에서 t/m 비용 차이는 월 수십 달러 수준
+
+**향후 t계열 전환 검토 (CCU 1,000 이상):**
+
+t계열과 m계열의 비용 손익분기점은 **CPU 사용률 42.5%**다. CPU 사용률이 42.5% 미만이면 t계열이 더 경제적이다.
+
+CCU 1,000 이상으로 성장하면 Stateless 서비스(frontend, backend, ai-server)는 수평 확장으로 인스턴스 수가 증가한다. 인스턴스당 부하가 분산되어 개별 CPU 사용률이 42.5% 미만으로 떨어질 가능성이 높다. 이 시점에 t계열 전환으로 비용 최적화를 검토한다.
+
+> 출처: [M5 vs. T3: How to Choose the Right Amazon EC2 Instance](https://www.apptio.com/blog/ec2-m5-vs-t3/)
+
+### 9.4 서비스별 산정 상세
+
+리소스 산정은 **요청 흐름**을 따라 진행한다:
+
+```
+사용자 → Frontend (SSR) → Backend (API) → MySQL/Redis/MongoDB
+                                    ↓
+                              AI Server → ChromaDB → vLLM
+```
+
+각 서비스의 메모리/CPU는 "동시 요청 수 × 요청당 리소스"에서 역산했다.
+
+---
+
+#### 웹 레이어
+
+##### Frontend (1GB × N개)
+
+```
+CCU 200 × SSR 30% = 60 동시 SSR 요청
+60 × 50MB = 3GB peak
+→ 컨테이너 1GB × 3개로 분산
+```
+
+**SSR 비율 30% 산정:**
+
+도장콕의 페이지별 렌더링 전략에서 역산했다.
+
+| 렌더링 | 페이지 | 예상 트래픽 비중 |
+|--------|--------|-----------------|
+| **SSG** | 랜딩, 소개, 약관, 온보딩 | ~40% |
+| **ISR** | 매물 목록 | ~20% |
+| **SSR** | 매물 상세, 체크리스트, 집노트 | ~30% |
+| **CSR** | 마이페이지, 설정 | ~10% |
+
+- 랜딩/소개 페이지가 전체 트래픽의 상당 부분 (첫 방문, 이탈)
+- 핵심 기능(체크리스트, 집노트)은 로그인 후 사용 → 전체 대비 비중 낮음
+- 매물 상세는 SSR이지만, ISR 캐시 히트 시 SSR 건너뜀
+
+> 실측 후 조정 대상. 초기에는 보수적으로 30% 가정.
+
+**기타 가정:**
+
+| 가정 | 값 | 근거 |
+|------|-----|------|
+| 요청당 메모리 | 50MB | Next.js SSR 시 React 트리 + 데이터 페칭 메모리. Vercel 문서 기준 일반적인 수치 |
+| 컨테이너 크기 | 1GB | 작은 단위로 유지해야 복제/롤링 업데이트가 빠름. 장애 시 영향 범위 최소화 |
+
+Frontend는 API 호출 시 Backend로 요청을 전달한다.
+
+##### Backend (2GB)
+
+```
+JVM RSS        ~1.3GB
+안전 마진      +700MB
+───────────────────
+컨테이너 제한   2GB
+```
+
+> **RSS(Resident Set Size)란?** 프로세스가 실제로 물리 메모리에 점유하는 크기. JVM의 경우 Heap + Metaspace + 스레드 스택 + NIO 버퍼 등을 모두 포함한 값이다. `-Xmx`로 설정하는 Heap 크기와 다르다.
+
+**RSS 구성:**
+
+| 영역 | 크기 | 설명 |
+|------|------|------|
+| Heap | 512MB | Spring Boot + JPA 운영 |
+| Metaspace | ~150MB | 클래스 메타데이터 |
+| 스레드 스택 | ~50MB | 50 스레드 × 1MB |
+| NIO/기타 | ~100MB | 네트워크 버퍼 |
+| GC 오버헤드 | ~500MB | G1GC 마킹, 리전 관리 |
+
+권장 JVM 옵션:
+```bash
+java -Xms512m -Xmx512m -XX:+UseContainerSupport -jar app.jar
+```
+
+Backend는 데이터 조회 시 MySQL을, 세션/캐시는 Redis를, AI 기능은 AI Server를 호출한다.
+
+---
+
+#### 데이터 레이어
+
+##### MySQL (2GB, Buffer Pool 1GB)
+
+
+**사용 시나리오:**
+- 사용자는 이사 준비 기간(1-2주) 동안 서비스 이용
+- 하루에 체크리스트 생성 1건 또는 쉬운 계약서 분석 1건
+- 인당 일 1-2건 저장
+
+**1건 크기 추정:**
+
+| 데이터 | 크기 | 비고 |
+|--------|------|------|
+| 체크리스트 JSON | ~10KB | 항목 20-30개 + 메타데이터 |
+| 쉬운 계약서 텍스트 | ~50KB | 계약서 해설 + 리스크 분석 결과 |
+| 메타데이터/인덱스 | ~40KB | 타임스탬프, FK, 인덱스 오버헤드 |
+| **합계** | ~100KB | 실측 후 조정 필요 |
+
+**쉬운 계약서 50KB 산정 근거:**
+
+[AI Hub 계약 법률 문서 서식 데이터](https://aihub.or.kr/aihubdata/data/view.do?dataSetSn=71834) 기준:
+- 10,215건 계약 문서, 총 96.5MB → 평균 ~10KB/건 (라벨링 포함)
+- 부동산 임대 계약서 카테고리 포함, 섹션/조문 단위 라벨링 있음
+
+| 항목 | 추정 | 산정 방식 |
+|------|------|----------|
+| 원본 계약서 (OCR 결과) | ~5KB | AI Hub 평균 기준 |
+| 조항별 해설 | ~20KB | 원문의 3-4배 |
+| 리스크 분석 | ~10KB | 리스크 항목 + 설명 |
+| JSON 오버헤드 | ~5KB | 구조화 저장 |
+| **합계** | ~40KB | 보수적으로 50KB 적용 |
+
+> 실측 후 조정 대상. AI Hub 데이터셋 샘플 기반 검증 필요.
+
+**Buffer Pool 계산:**
+
+```
+일 저장량: 200-400건 (CCU 200 × 인당 1-2건)
+30일 누적: 6,000-12,000건 × 100KB = 600MB-1.2GB
+InnoDB 페이지 오버헤드: ×1.6 → ~1-2GB (전체 워킹셋)
+
+Buffer Pool 1GB 구성:
+- 최근 7일 핫 데이터: ~300MB
+- 인덱스 캐시: ~200MB
+- 쿼리 버퍼/오버헤드: ~500MB
+```
+
+전체 워킹셋(~2GB)을 다 캐시하지 않는다. 최근 데이터 + 인덱스만 캐시해도 대부분의 쿼리는 메모리에서 처리된다.
+
+##### Redis (512MB)
+
+로그인 토큰 관리와 단순 캐싱에 사용한다. 세션 데이터 크기가 작고 TTL이 짧아 512MB로 충분하다.
+
+##### MongoDB (2GB)
+
+채팅 메시지 저장에 사용한다. 문서 기반 구조가 메시지 히스토리 저장에 적합하다.
+
+---
+
+#### AI 레이어
+
+AI 기능은 Backend에서 AI Server를 호출하면서 시작된다.
+
+##### AI Server (1GB)
+
+AI Server는 LangChain 기반 오케스트레이터다. 모델을 직접 로딩하지 않고, ChromaDB에서 벡터 검색 후 vLLM에 추론을 요청한다. 메모리 사용량이 낮아 1GB로 충분하다.
+
+##### ChromaDB (4GB)
+
+RAG 파이프라인의 참조 문서를 벡터화한다.
+
+**벡터화 대상 (논의 중):**
+
+현재 논의되고 있는 벡터화 대상은 표준 임대차계약서 조항, 주택임대차보호법 조문, 관련 판례, 사용자 FAQ 등이다. 최종 범위는 AI 팀과 협의 후 확정 예정이며, 10만 건 이하 규모로 예상한다.
+
+> 사용자 데이터(체크리스트, 계약서 분석 결과)는 벡터화 대상이 아니다. MySQL에 저장.
+
+**임베딩 모델:**
+
+768차원은 `sentence-transformers` 한국어 모델 또는 OpenAI `text-embedding-ada-002` 기준이다. 모델 선택에 따라 달라질 수 있음.
+
+**메모리 계산:**
+
+```
+벡터 데이터: 10만 × 768 × 4byte = ~300MB
+HNSW 인덱스: ~600MB (벡터의 약 2배)
+메타데이터: ~100MB
+쿼리 버퍼: ~500MB
+───────────────────
+합계: ~1.5GB → 안전 마진 포함 4GB
+```
+
+**왜 안전 마진이 ~2.5배(1.5GB → 4GB)나 되는가?**
+
+ChromaDB가 사용하는 HNSW(Hierarchical Navigable Small World) 인덱스는 그래프 기반 근사 최근접 이웃 알고리즘이다. 이 알고리즘의 메모리 특성상 정적 계산만으로는 실제 사용량을 예측하기 어렵다.
+
+1. **그래프 구조 오버헤드**: HNSW는 각 벡터마다 여러 레이어의 이웃 연결 정보를 저장한다. 문서 수가 늘어날수록 연결 그래프가 복잡해지고, 이론적 계산보다 20-50% 더 많은 메모리를 사용할 수 있다.
+
+2. **동시 쿼리 시 임시 메모리**: 벡터 검색 쿼리마다 탐색 경로를 추적하는 임시 자료구조가 생성된다. CCU 200 기준으로 동시에 여러 RAG 쿼리가 들어오면, 각 쿼리가 수십 MB의 임시 메모리를 점유한다. 피크 시 동시 쿼리 10건이면 ~500MB가 추가로 필요하다.
+
+3. **메모리 파편화**: 장시간 운영 시 벡터 추가/삭제가 반복되면 메모리 파편화가 발생한다. Go/Rust 런타임의 GC가 파편화를 완전히 해소하지 못해, 실제 사용량보다 할당량이 커진다.
+
+4. **인덱스 리빌드**: ChromaDB는 특정 조건에서 인덱스를 리빌드한다. 이 과정에서 기존 인덱스와 새 인덱스가 잠시 공존하며, 일시적으로 2배 가까운 메모리가 필요할 수 있다.
+
+벡터 DB는 OOM으로 죽으면 인덱스 복구에 시간이 걸리고, 그 동안 RAG 파이프라인 전체가 멈춘다. MySQL처럼 Buffer Pool 크기를 정밀하게 계산하기보다, 넉넉한 마진을 두고 모니터링 후 조정하는 전략이 현실적이다.
+
+##### vLLM (T4 16GB)
+
+**모델 후보:**
+
+도장콕은 임대차계약서 해설, 체크리스트 생성 등 한국어 문서를 다룬다. 한국어 특화 모델이 적합하다.
+
+**T4 16GB에서 양자화 없이 구동 가능:**
+
+| 모델 | 크기 | VRAM | 특징 |
+|------|------|------|------|
+| Polyglot-Ko-5.8B | 5.8B | ~12GB | EleutherAI Korea, 한국어 사전학습 |
+| KoAlpaca-Polyglot-5.8B | 5.8B | ~12GB | Polyglot 기반 instruction tuning |
+| KULLM-Polyglot-5.8B | 5.8B | ~12GB | 고려대, Polyglot 기반 |
+
+**T4에서 양자화 필요:**
+
+| 모델 | 크기 | VRAM (fp16) | 특징 |
+|------|------|-------------|------|
+| SOLAR-10.7B | 10.7B | ~22GB | Upstage, 한국어 성능 우수 |
+| Qwen-7B | 7B | ~14GB | 다국어, 한국어 성능 양호 |
+| EXAONE-7.8B | 7.8B | ~16GB | LG AI, 상업적 이용 제한 |
+
+**예시 모델 선정 기준:**
+
+| 기준 | 이유 |
+|------|------|
+| T4 16GB 양자화 없이 구동 | 추론 품질 유지, 운영 단순화 |
+| 한국어 사전학습/튜닝 | 계약서 용어 이해도 |
+| 상업적 이용 가능 | 서비스 운영 |
+| vLLM 지원 | LoRA 어댑터 활용 |
+
+이 문서에서는 리소스 산정을 위해 **Polyglot-Ko-5.8B**를 가정했다. 최종 모델은 AI 팀의 품질 테스트 후 결정.
+
+**vLLM 파라미터:**
+
+| 파라미터 | 값 | 근거 |
+|----------|-----|------|
+| max_model_len | 2048 | 임대차계약서 텍스트 ~1000-1500 토큰 + 프롬프트. 2048이면 충분 |
+| max_num_seqs | 2 | T4 16GB에서 5.8B 모델 + KV cache 고려. 보수적 설정 |
+
+**메모리 계산 (Polyglot-Ko-5.8B 기준):**
+
+```
+모델 가중치 (float16)  ~12GB
+KV cache               ~2GB
+───────────────────
+합계                   ~14GB (T4 16GB 중 87%)
+```
+
+> **KV Cache란?** Transformer 모델이 토큰을 생성할 때, 이전 토큰들의 Key-Value 벡터를 캐시해두는 메모리 영역. 매 토큰 생성마다 전체 시퀀스를 다시 계산하지 않아도 되어 추론 속도가 빨라진다. 시퀀스 길이와 배치 크기에 비례해 증가한다.
+
+5.8B 모델은 T4 16GB에서 여유가 적다. 동시 처리 수(max_num_seqs)를 2로 낮춰 OOM을 방지한다.
+
+> 여유가 부족하면 L4 (24GB) 업그레이드 또는 양자화(INT8) 검토
+
+---
+
+#### AI 병목 검토
+
+도장콕의 AI 기능은 "쉬운 계약서"와 "체크리스트 생성" 두 가지다.
+
+| 기능 | 예상 사용량 | SLA |
+|------|------------|-----|
+| 쉬운 계약서 | 하루 1회/인 | 5분 |
+| 체크리스트 생성 | 하루 1회/인 | 30초 |
+
+```
+CCU 200 × 일 2회 AI 호출 = 일 400건
+피크 8시간 집중 → 시간당 50건 → 분당 ~0.8건
+```
+
+**쉬운 계약서 (5분 SLA):**
+
+사용자가 부동산 현장에서 계약서를 촬영하고 분석을 요청하는 시나리오다. 현장에서 5분 대기는 허용 가능한 범위로 판단했다. OCR → 벡터 검색 → LLM 추론 전체 파이프라인이 5분 내에 완료되어야 한다.
+
+**체크리스트 생성 (30초 SLA):**
+
+매물 정보 입력 후 체크리스트를 생성하는 시나리오다. 30초 이상 걸리면 사용자가 이탈할 수 있어 더 짧은 SLA를 설정했다.
+
+**T4 1장으로 충분한가?**
+
+분당 0.8건 수준이면 T4 1장(max_num_seqs=2)으로 SLA 충족 가능하다. 다만 피크 시간에 동시 요청이 몰리면 큐잉이 발생할 수 있다. 초기에는 T4 1장으로 운영하고, 큐 대기 시간 모니터링 후 GPU 추가를 검토한다.
+
+### 9.5 스케일링 전략
+
+**확장 트리거:**
+
+| 지표 | 임계값 | 액션 |
+|------|--------|------|
+| CPU 사용률 | 70% 지속 | Stateless 컨테이너 복제 |
+| Memory 사용률 | 80% 도달 | 원인 분석 후 확장 |
+| API p95 latency | 3초 초과 | 병목 구간 확인 |
+| AI 큐 대기 | 10건 초과 | GPU 추가 검토 |
+
+**AI 서비스 SLA:**
+
+| 기능 | SLA | 근거 |
+|------|-----|------|
+| 쉬운 계약서 (OCR+RAG+LLM) | **5분** | 현장 대기 허용 범위 |
+| 체크리스트 생성 | 30초 | 사용자 체감 품질 |
+
+---
+
+## 10. 환경변수 목록
+
+### 10.1 Backend (Spring Boot)
+
+| 변수명 | 설명 | 예시 |
+|--------|------|------|
+| `SPRING_DATASOURCE_URL` | DB 연결 | `jdbc:mysql://...` |
+| `SPRING_DATASOURCE_USERNAME` | DB 사용자 | `dojangkok` |
+| `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | (secret) |
+| `REDIS_HOST` | Redis 호스트 | `redis` |
+| `AI_SERVER_URL` | FastAPI 주소 | `http://ai-server:8100` |
+
+### 10.2 AI Server (FastAPI)
+
+| 변수명 | 설명 | 예시 |
+|--------|------|------|
+| `VLLM_BASE_URL` | vLLM 서버 주소 | `http://vllm:8001/v1` |
+| `CHROMA_HOST` | ChromaDB 호스트 | `chromadb` |
+| `CHROMA_PORT` | ChromaDB 포트 | `8000` |
+
+### 10.3 vLLM
+
+| 변수명 | 설명 | 예시 |
+|--------|------|------|
+| `MODEL_NAME` | 베이스 모델 | `EleutherAI/polyglot-ko-5.8b` |
+| `GPU_MEMORY_UTILIZATION` | GPU 메모리 사용률 | `0.9` |
+
+---
+
+## 11. Dockerfile 예시
+
+### 11.1 Frontend (Next.js SSR)
+
+```dockerfile
+FROM --platform=linux/arm64 node:20-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM --platform=linux/arm64 node:20-alpine
+WORKDIR /app
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/public ./public
+EXPOSE 3000
+CMD ["npm", "start"]
+```
+
+
+
+### 11.2 Backend (Spring Boot)
+
+```dockerfile
+FROM --platform=linux/arm64 gradle:8.5-jdk21 AS builder
+WORKDIR /app
+COPY . .
+RUN gradle build -x test
+
+FROM --platform=linux/arm64 amazoncorretto:21-alpine
+WORKDIR /app
+COPY --from=builder /app/build/libs/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-Xms512m", "-Xmx512m", "-XX:+UseContainerSupport", "-jar", "app.jar"]
+```
+
+### 11.3 AI Server (FastAPI)
+
+```dockerfile
+FROM --platform=linux/arm64 python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+EXPOSE 8100
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8100"]
+```
+
+---
+

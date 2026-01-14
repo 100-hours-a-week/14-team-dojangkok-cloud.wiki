@@ -262,99 +262,11 @@ ASG/MIG와 연동된 정교한 트래픽 제어를 통한 무중단 배포로, �
 
 <br>
 
-## 6. 트래픽 산정 및 수용 범위
-
-### 6.1 비즈니스 목표와 인프라 연결
-
-팀에서 설정한 비즈니스 목표를 기준으로 인프라 수용 범위를 산정한다.(변경가능)
-
-| 항목 | 값 | 산출 근거 |
-|------|-----|------|
-| 팀 목표 MAU | 5만 | 부동산 앱 시장 400만 중 1.25% 점유 목표 |
-| DAU | 10,000 | [비율 산정 근거 필요] |
-| 피크 CCU | **100** | [비율 산정 근거 필요] |
-
-> MAU 5만 상세 산정: 도장콕_성장기_트래픽_분석_v2_2_0.md 참조
-
-
-### 6.2 단일 인스턴스 실측 결과 (MVP 환경)
-
-도장콕과 유사한 구조(AI 기능 미포함)를 가진 커뮤니티 프로젝트에서 k6 부하테스트를 수행하여 **단일 인스턴스 환경**의 실제 처리 능력을 측정했다.
-
-**테스트 환경:**
-- App: EC2 t3.medium (2 vCPU, 4GB) - 단일
-- DB: EC2 t3.small (2 vCPU, 2GB) - 단일
-- AI 기능: 미포함
-
-**실측 결과 (2026-01-14 재측정 포함):**
-
-| 시나리오 | CCU | avg | p95 | 에러율 | 상태 |
-|----------|-----|-----|-----|--------|------|
-| 혼합 (읽기 80%) | 200 | 25ms | 80ms | 4.4% | ✅ 안정 |
-| 읽기 집중 | 300 | 115ms | 265ms | ~0% | ✅ 안정 |
-| 쓰기 집중 | 50 | 42ms | 127ms | 7.6% | ✅ 안정 |
-| **쓰기 집중** | **100** | **303ms** | **1,578ms** | **17.4%** | ⚠️ 병목 |
-| 스파이크 (급증) | 200 | 146ms | 625ms | 0% | ✅ 안정 |
-
-> 쓰기 집중: 2026-01-14 재측정 (write_heavy_test.js, db_stress_test.js)
-> 상세 결과: 부하테스트_결과_2026-01-13.md 참조
-
-**단일 인스턴스 한계 요약:**
-
-| 구분 | 안정 CCU | 한계 CCU | 비고 |
-|------|----------|----------|------|
-| 비AI (혼합) | ~200 | 300+ | 읽기 80% 기준 |
-| 비AI (쓰기 집중) | **~50** | **100** | CCU 100에서 p95 1.6초, 에러율 17% |
-
-### 6.3 컨테이너화 후 예상 수용 범위 (4단계)
-
-컨테이너화 + 수평 확장 시 예상 수용 범위를 산정한다.
-
-**컨테이너화 아키텍처:**
-- **AWS (메인 트래픽)**: FE (Next.js SSR) + BE (Spring Boot) + DB (MySQL)
-- **GCP (AI 전용)**: FastAPI + vLLM + VectorDB
-
-> ⚠️ **핵심**: AI 서버는 GCP에 별도 구성되어 있어, AI 부하가 AWS 인프라(비AI CCU)에 직접 영향을 주지 않는다.
-
-**예상 수용 범위:**
-
-| 구분 | 단일 인스턴스 (실측) | 컨테이너화 2대 (추정) | 근거 |
-|------|---------------------|----------------------|------|
-| 비AI (혼합) | 200 | ~300 | [도장콕 기준 근거 필요] |
-| 비AI (쓰기) | 50~100 | ~150 | [도장콕 기준 근거 필요] |
-
-**AI 서버 처리량 (별도 산정):**
-
-AI 기능은 GCP 별도 서버에서 처리되므로, **전체 서비스 CCU와 별개로** AI 동시 처리량을 산정한다.
-
-| 항목 | 상태 | 비고 |
-|------|------|------|
-| vLLM max_num_seqs | [AI 팀 확인 필요] | 동시 추론 요청 수 |
-| 요청당 GPU 처리 시간 | [미측정] | 모델/기능별 상이 |
-| AI 동시 요청 한계 | [미산정] | 검증 필요 |
-
-**AI 부하가 전체 서비스에 미치는 영향:**
-- AI 서버 과부하 시: **AI 기능만** 응답 지연 또는 실패
-- 비AI 기능(게시글 조회, 일반 CRUD): 영향 없음
-- 사용자 경험: AI 분석 결과가 늦게 오거나 재시도 필요
-
-**컨테이너화의 확장 한계:**
-- BE 수평 확장은 가능하나, **DB가 단일 인스턴스**이므로 병목 발생
-- CCU 200+ 시 DB Read Replica 또는 수직 확장 필요
-
-### 6.4 비즈니스 목표와 인프라 수용 범위 비교
-
-| 항목 | 비즈니스 목표 | 인프라 수용 | 여유 |
-|------|--------------|------------|------|
-| 피크 CCU (비AI) | 100 | ~200 | **2x** |
-| AI 동시 요청 | [산정 필요] | [검증 필요] | - |
-
-현재 아키텍처는 팀 비즈니스 목표(MAU 5만 → CCU 100)에 대해 **약 2배 여유**를 갖는다.
-AI 처리량은 별도 검증 후 확정한다.
-
----
-
 ## 7. 컨테이너 구성
+
+도장콕은 사용자 트래픽을 처리하는 메인 서비스와 AI 핵심 기능을 담당하는 추론 서비스를 분리 배치함.
+- **AWS**: 매물 조회, 집노트, 커뮤니티 등 사용자 요청 처리 (FE, BE, DB)
+- **GCP**: 쉬운 계약서 해설, 체크리스트 생성 등 AI 추론 (vLLM, ChromaDB) - GPU 크레딧 활용
 
 ### 7.1 서비스별 컨테이너 구성
 
@@ -369,128 +281,155 @@ AI 처리량은 별도 검증 후 확정한다.
 | `mongodb` | `mongo:7.0` | ARM64 | 27017 | AI 대화 이력, 채팅 |
 | `redis` | `redis:7-alpine` | ARM64 | 6379 | 캐시, 세션, Pub/Sub |
 
-### 7.2 클라우드 배치
+### 7.2 서비스별 클라우드 배치
 
 | 클라우드 | 서비스 | 이유 |
 |----------|--------|------|
 | **AWS** | frontend, backend, mysql, mongodb, redis | 메인 서비스, 사용자 트래픽 처리 |
 | **GCP** | ai-server, chromadb, vllm | AI 특화, GPU 크레딧 활용 |
 
-### 7.3 수평 확장 가능 여부
+### 7.3 베이스 이미지 선정 근거
 
-| 서비스 | 수평 확장 | 제약 | 확장 필요 시점 |
-|--------|----------|------|---------------|
-| frontend | ✅ 가능 | Stateless | CCU 300+ |
-| backend | ✅ 가능 | Stateless | CCU 200+ |
-| ai-server | ✅ 가능 | Stateless | AI 요청 큐잉 발생 시 |
-| vllm | ⚠️ 제한적 | GPU 비용 | 동시 AI 요청 [N]건+ |
-| mysql | ❌ 단일 | Read Replica 필요 | CCU 300+ 또는 쓰기 집중 |
-| mongodb | ❌ 단일 | Replica Set 필요 | 채팅 MAU 1만+ |
-| redis | ❌ 단일 | Cluster 필요 | Pub/Sub 채널 100+ |
+> 이미지 크기: Docker Hub 조회 기준 (2026-01-14), linux/arm64 compressed size
 
-**1차 병목 예상**: MySQL (쓰기 집중 시 CCU 100에서 병목 확인)
-
----
-
-## 8. 베이스 이미지 선정 근거
-
-### 8.1 Frontend: `node:20-alpine`
+#### Frontend: `node:20-alpine`
 
 | 항목 | 내용 |
 |------|------|
-| ARM 지원 | ✅ linux/arm64 공식 빌드 |
-| 이미지 크기 | ~180MB |
+| ARM 지원 | linux/arm64 공식 빌드 |
+| 이미지 크기 | **~45MB** ([Docker Hub](https://hub.docker.com/_/node/tags?name=20-alpine)) |
 | 선정 이유 | Next.js SSR을 위한 Node.js 런타임 필수 |
 
-### 8.2 Backend: `amazoncorretto:21-alpine`
+#### Backend: `amazoncorretto:21-alpine`
 
 | 항목 | 내용 |
 |------|------|
-| ARM 지원 | ✅ Graviton 최적화 포함 |
-| 이미지 크기 | ~200MB |
+| ARM 지원 | Graviton 최적화 포함 |
+| 이미지 크기 | **~153MB** ([Docker Hub](https://hub.docker.com/_/amazoncorretto/tags?name=21-alpine)) |
 | 선정 이유 | AWS Graviton(ARM64) 인스턴스에서 최적 성능 |
 
 **Corretto 선택 이유:**
 - Graviton 전용 최적화 (Atomic operation, AES/GCM 하드웨어 가속)
-- 도장콕은 민감한 계약 문서를 다루므로 암호화 성능 중요
 
-### 8.3 AI Server: `python:3.11-slim`
+#### AI Server: `python:3.11-slim`
 
 | 항목 | 내용 |
 |------|------|
-| ARM 지원 | ✅ Debian 기반 ARM64 네이티브 |
-| 이미지 크기 | ~150MB |
+| ARM 지원 | Debian 기반 ARM64 네이티브 |
+| 이미지 크기 | **~45MB** ([Docker Hub](https://hub.docker.com/_/python/tags?name=3.11-slim)) |
 | 선정 이유 | AI 라이브러리(numpy, LangChain) glibc 의존성 |
 
 **Alpine 미사용 이유:**
 - AI 라이브러리 wheel이 glibc 기반
 - Alpine(musl)에서는 컴파일 필요 → 빌드 시간 증가
 
-### 8.4 ChromaDB: `chromadb/chroma:1.0`
-
-| 항목 | 내용 |
-|------|------|
-| 버전 | 1.0.x (2025.03 GA) |
-| 선정 이유 | Rust 재작성으로 성능 향상, API 안정화 |
-
-**예상 벡터 규모:**
-- [AI 팀 확인 필요: 실제 문서 수]
-- 현재 가정: 10만 건 이하 → 단일 노드 ChromaDB로 충분
-
-### 8.5 vLLM: `vllm/vllm-openai:v0.4.0`
+#### vLLM: `vllm/vllm-openai:v0.4.0`
 
 | 항목 | 내용 |
 |------|------|
 | 아키텍처 | x86_64 + CUDA 전용 |
 | GPU | T4 16GB |
-| 모델 | [AI 팀 확인 필요: 최종 모델 선정] |
+| 모델 | [AI 팀 확인 필요] |
 
 **vLLM 선택 이유:**
 - 요청별 LoRA 어댑터 선택 가능
 - 기능별(체크리스트, 계약서 해설) 특화 응답 필요
 
-### 8.6 Redis: `redis:7-alpine`
+#### 데이터베이스/캐시
 
-| 항목 | 내용 |
-|------|------|
-| ARM 지원 | ✅ linux/arm64 공식 빌드 |
-| 이미지 크기 | ~30MB |
-| 선정 이유 | 경량 Alpine 기반, Pub/Sub 내장 |
+| 이미지 | ARM 지원 | 크기 | 선정 이유 | 출처 |
+|--------|---------|------|----------|------|
+| `mysql:8.0` | linux/arm64 | **~175MB** | 주 데이터베이스 | [Docker Hub](https://hub.docker.com/_/mysql/tags?name=8.0) |
+| `mongo:7.0` | linux/arm64 | **~1GB** | 비정형 데이터(대화 이력, 채팅) | [Docker Hub](https://hub.docker.com/_/mongo/tags?name=7.0) |
+| `redis:7-alpine` | linux/arm64 | **~17MB** | 캐시, Pub/Sub | [Docker Hub](https://hub.docker.com/_/redis/tags?name=7-alpine) |
+| `chromadb/chroma` | linux/arm64 | **~150MB** | RAG 벡터 검색 | [Docker Hub](https://hub.docker.com/r/chromadb/chroma/tags) |
 
-### 8.7 MongoDB: `mongo:7.0`
+### 7.4 Dockerfile 예시
 
-| 항목 | 내용 |
-|------|------|
-| ARM 지원 | ✅ linux/arm64 공식 빌드 |
-| 이미지 크기 | ~700MB |
-| 선정 이유 | 비정형 데이터(대화 이력, 채팅) 저장에 적합 |
+#### Frontend (Next.js SSR)
 
----
+```dockerfile
+FROM --platform=linux/arm64 node:20-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
 
-## 9. 리소스 할당
+FROM --platform=linux/arm64 node:20-alpine
+WORKDIR /app
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/public ./public
+EXPOSE 3000
+CMD ["npm", "start"]
+```
 
-### 9.1 산정 기준
+#### Backend (Spring Boot)
 
-리소스 할당은 다음 기준으로 산정한다:
+```dockerfile
+FROM --platform=linux/arm64 gradle:8.5-jdk21 AS builder
+WORKDIR /app
+COPY . .
+RUN gradle build -x test
 
-1. **비즈니스 목표**: MAU 5만 → CCU 100
-2. **부하테스트 실측**: 비AI CCU 200 안정
-3. **AI 부하 가정**: 비AI 대비 2배 (검증 필요)
+FROM --platform=linux/arm64 amazoncorretto:21-alpine
+WORKDIR /app
+COPY --from=builder /app/build/libs/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-Xms512m", "-Xmx512m", "-XX:+UseContainerSupport", "-jar", "app.jar"]
+```
 
-### 9.2 컨테이너별 리소스 할당
+#### AI Server (FastAPI)
+
+```dockerfile
+FROM --platform=linux/arm64 python:3.11-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y build-essential && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+EXPOSE 8100
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8100"]
+```
+
+**빌드 전략:**
+- Frontend, Backend: Multi-stage 빌드로 최종 이미지 최소화
+- AI Server: Single-stage (Python 의존성 빌드 필요)
+
+<br>
+
+## 8. 리소스 할당
+
+### 8.1 산정 기준
+
+#### 비즈니스 목표 (팀 설정)
+
+**MAU 5만** (부동산 앱 시장 400만 중 1.25% 점유)
+
+
+#### 리소스 산정 기준
+
+| 번호 | 기준 | 내용 |
+|------|------|------|
+| 1 | 비즈니스 목표 | **MAU 5만** (팀 설정) |
+| 2 | 부하테스트 실측 | 혼합 시나리오(읽기 80%) CCU 200 안정 (9절 참조) |
+
+### 8.2 컨테이너별 리소스 할당
 
 | 서비스 | Memory | vCPU | 인스턴스 | 산정 근거 |
 |--------|--------|------|----------|----------|
-| `frontend` | 1GB | 1 | m7g.medium | SSR 렌더링, 동시 60 요청 |
+| `frontend` | 1GB | 1 | m7g.medium | SSR 렌더링 (모니터링 후 조정) |
 | `backend` | 2GB | 1 | m7g.medium | JVM RSS ~1.3GB + 여유 |
 | `ai-server` | 1GB | 2 | n2d-standard-2 | 오케스트레이션 (모델 미로딩) |
 | `mysql` | 2GB | 1 | m7g.medium | Buffer Pool 1GB |
-| `mongodb` | 1GB | 1 | m7g.medium | WiredTiger 캐시 |
-| `redis` | 512MB | 1 | m7g.medium | 캐시 + Pub/Sub |
+| `mongodb` | 1GB | 1 | m7g.medium | WiredTiger 캐시 (초기값, 모니터링 후 조정) |
+| `redis` | 512MB | 1 | m7g.medium | 캐시 + Pub/Sub (초기값, 모니터링 후 조정) |
 | `chromadb` | 4GB | 2 | n2d-standard-2 | 벡터 인덱스 + 쿼리 버퍼 |
 | `vllm` | 16GB | 4 | g2-standard-4 + T4 | 모델 + KV cache |
 
-### 9.3 주요 서비스 산정 상세
+### 8.3 주요 서비스 산정 상세
 
 #### Backend (2GB)
 
@@ -524,78 +463,104 @@ JVM RSS 구성:
 합계: ~14GB (T4 16GB 중 87%)
 ```
 
-> ⚠️ 모델 확정 후 재산정 필요
+> 모델 확정 후 재산정 필요
 
-### 9.4 현재 구성의 처리 능력
+<br>
 
-| 지표 | 값 | 근거 |
-|------|-----|------|
-| **비AI 안정 CCU** | ~200 | k6 실측 (AWS) |
-| **AI 동시 처리량** | [검증 필요] | GCP 별도 (vLLM 설정에 따름) |
-| API p95 latency (비AI) | < 100ms | 혼합 시나리오 |
-| AI p95 latency | [미측정] | 모델/기능별 상이 |
+## 9. 단일 인스턴스 환경 부하테스트
 
-> AI와 비AI 서버가 분리되어 있으므로, AI 부하는 전체 CCU에 영향 없음.
-> AI 기능 사용 시 해당 기능의 응답 지연/실패 가능성만 존재.
+8절 리소스 할당의 근거가 되는 부하테스트 결과. 컨테이너화 후에도 동일하거나 더 나은 성능이 기대되므로, 이 실측값을 **확장 시점 기준**으로 활용함.
 
-### 9.5 한계 지점
+### 9.1 부하테스트 환경 및 결과
 
-현재 구성에서 **CCU 100 초과 시 예상되는 병목**:
+동일한 기술 스택(Spring Boot, MySQL)을 사용하고 도장콕 내 매물 커뮤니티와 유사한 구조를 가진 커뮤니티 프로젝트에서 k6 부하테스트를 수행하여 단일 인스턴스의 처리 능력을 측정함. (AI 기능 미포함)
 
-| 병목 지점 | 발생 조건 | 증상 |
-|----------|----------|------|
-| **DB Connection Pool** | 쓰기 집중 + CCU 100+ | p95 > 1초 |
-| **GPU 큐잉** | AI 요청 집중 | 응답 지연 |
-| **MySQL 단일 인스턴스** | CCU 200+ | 전체 병목 |
+**테스트 환경:**
+- App: EC2 t4g.medium (2 vCPU, 4GB) - 단일
+- DB: EC2 t4g.small (2 vCPU, 2GB) - 단일
+- AI 기능: 미포함
 
----
+**실측 결과 (2026-01-14):**
+
+| 시나리오 | CCU | avg | p95 | 에러율 | 상태 |
+|----------|-----|-----|-----|--------|------|
+| 혼합 (읽기 80%) | 200 | 25ms | 80ms | 4.4% | 안정 |
+| 읽기 집중 | 300 | 115ms | 265ms | ~0% | 안정 |
+| 쓰기 집중 | 50 | 42ms | 127ms | 7.6% | 안정 |
+| **쓰기 집중** | **100** | **303ms** | **1,578ms** | **17.4%** | **병목** |
+| 스파이크 (급증) | 200 | 146ms | 625ms | 0% | 안정 |
+
+
+### 9.2 예상 병목 지점
+
+
+| 병목 지점 | 발생 조건 | 증상 | 근거 |
+|----------|----------|------|------|
+| **DB Connection Pool** (가설) | 쓰기 집중 + CCU 100+ | p95 > 1초 | 쓰기 집중 테스트에서 에러 급증, Pool 포화 추정 |
+| **GPU 큐잉** | AI 요청 집중 | 응답 지연 | 미검증 (AI 부하테스트 미수행) |
+| **MySQL 단일 인스턴스** | CCU 200+ | 전체 병목 | 혼합 시나리오 실측 기반 추정 |
+
+> **병목 원인 확정 방법**: APM 도입 후 HikariCP 메트릭(커넥션 대기 시간, 획득 실패 수) 확인 필요
+
+**병목 판단 기준:**
+
+| 지표 | 임계값 | 상태 |
+|------|--------|------|
+| API p95 latency | 500ms 초과 | 병목 의심 |
+| 에러율 | 10% 초과 | 병목 확정 |
+| DB CPU 사용률 | 80% 지속 | 확장 검토 |
+
+
+### 9.3 실측 기반 DB 구성 결정
+
+부하테스트 결과와 도장콕의 현재 목표(MAU 5만)를 고려하여, DB는 단일 인스턴스로 유지하기로 결정함.
+
+| 번호 | 항목 | 근거 |
+|------|------|------|
+| 1 | 현재 규모 충분 | 혼합 시나리오에서 CCU 200까지 안정 |
+| 2 | 복잡도 감소 | Replica 구성 시 복제 지연, 쓰기/읽기 분리 로직 필요 |
+
+<br>
 
 ## 10. 확장 전략
 
-### 10.1 CCU 구간별 확장 방안
+### 10.1 수평 확장 가능 여부
 
-현재 아키텍처는 **비AI CCU ~200**까지 안정 운영 가능하다.
-그 이상의 트래픽에 대한 확장 전략:
+| 서비스 | 확장 방식 | 확장 트리거 |
+|--------|----------|------------|
+| frontend | ASG 수평 확장 | CCU 300+ (모니터링 후 조정 필요) |
+| backend | ASG 수평 확장 | CCU 200+ (모니터링 후 조정 필요) |
+| ai-server | 수평 확장 | AI 요청 큐잉 발생 시 |
+| vllm | GPU 추가 & Spot 인스턴스 병행 | 동시 AI 요청 병목 시 |
+| mysql | Read Replica 추가 | CCU 300+ 또는 쓰기 집중 (모니터링 후 조정 필요) |
+| mongodb | Replica Set 전환 | 채팅 MAU 1만+ |
+| redis | Cluster 전환 | Pub/Sub 채널 100+ |
 
-| CCU 구간 | 상황 | 확장 방안 | 예상 비용 증가 |
-|----------|------|----------|---------------|
-| **~100** | 현재 목표 | 현행 유지 (2x 여유) | - |
-| **100~200** | 실측 안정 범위 | 현행 유지, 모니터링 | - |
-| **200~300** | BE 부하 증가 | BE 컨테이너 수평 확장 (ASG 2→3대) | +30% |
-| **300~500** | DB 병목 시작 | MySQL Read Replica 추가 | +50% |
-| **500+** | 구조적 한계 | DB 샤딩 또는 관리형(RDS) 전환 검토 | +100%+ |
 
 ### 10.2 병목별 대응 전략
 
-#### DB Connection Pool 병목
+#### MySQL 병목 (Connection Pool + 단일 인스턴스)
 
-커뮤니티에서 인기 매물 정보가 공유되어 **50명 이상의 사용자가 동시에 댓글/좋아요를 작성**하는 상황을 가정한다. 쓰기 요청이 집중되면 DB 커넥션 풀이 고갈되어 대기열이 발생한다. 부하테스트에서 CCU 100 쓰기 집중 시 p95 1.6초, 에러율 17%를 확인했다.
+**상황 예시**: 매물 커뮤니티 활성화 + 집노트 기능 이용 급증으로 동시 쓰기 요청 증가
 
-**증상**: 쓰기 집중 시 p95 > 1초
-**대응**:
-1. HikariCP Pool 증가 (30 → 50)
-2. BE 인스턴스 추가로 커넥션 분산
-3. 읽기 쿼리 캐싱 강화 (Redis)
+**실측 결과**: CCU 100 쓰기 집중 시 p95 1.6초, 에러율 17%
+
+| CCU 구간 | 증상 | 대응 |
+|----------|------|------|
+| 100~200 | 쓰기 집중 시 p95 > 1초 | HikariCP Pool 증가 (30→50), Redis 캐싱 강화 |
+| 200~300 | 읽기/쓰기 모두 지연 | 수직 확장 (m7g.medium → m7g.large) |
+| 300+ | 전체 응답 지연 | Read Replica 추가 (읽기 분산) |
+| 500+ | 구조적 한계 | DB 샤딩 검토 |
 
 #### GPU 큐잉 병목
 
-이사철(2~3월)에 **30명 이상의 사용자가 동시에 계약서 분석 또는 체크리스트 생성을 요청**하는 상황을 가정한다. vLLM의 동시 처리 한계(max_num_seqs)를 초과하면 요청이 큐에 대기하게 되어 응답 시간이 급증한다.
+**상황 예시**: 이사철(2~3월)에 30명 이상의 사용자가 동시에 계약서 분석 또는 체크리스트 생성을 요청하는 경우
 
-**증상**: AI 요청 대기 시간 증가
-**대응**:
-1. 비동기 큐 처리 (사용자에게 "분석 중" 표시)
-2. GPU 인스턴스 추가 (Spot VM 활용)
-3. 사용자당 AI 요청 제한 (일 N회)
-
-#### MySQL 단일 인스턴스 한계
-
-서비스가 성장하여 **CCU 300 이상**에 도달하면 단일 MySQL 인스턴스로는 읽기/쓰기 모두 처리하기 어렵다. 커뮤니티 피드 조회, 집노트 목록, 체크리스트 저장 등 모든 기능에서 지연이 발생하며, 하나의 느린 쿼리가 전체 서비스에 영향을 미친다.
-
-**증상**: 전체 응답 지연, 장애 전파
-**대응**:
-1. **단기**: 수직 확장 (m7g.medium → m7g.large)
-2. **중기**: Read Replica 추가 (읽기 분산)
-3. **장기**: 관리형 전환 또는 샤딩 검토
+| 번호 | 증상 | 대응 |
+|------|------|------|
+| 1 | AI 요청 대기 시간 증가 | 비동기 큐 처리 (사용자에게 "분석 중" 표시) |
+| 2 | 지속적 큐잉 | GPU 인스턴스 추가 (Spot VM 활용) |
+| 3 | 비용 초과 | 사용자당 AI 요청 제한 (일 N회) |
 
 ### 10.3 확장 트리거 (모니터링 기준)
 
@@ -613,7 +578,7 @@ JVM RSS 구성:
 
 ### 11.1 AI 처리량 검증
 
-현재 부하테스트는 **비AI 기능만** 검증했다.
+현재 부하테스트는 AI 기능을 제외하고 검증함.
 AI 서버(GCP)의 실제 처리 능력은 미검증 상태.
 
 **검증 필요 항목:**
@@ -634,21 +599,79 @@ AI 서버(GCP)의 실제 처리 능력은 미검증 상태.
 | ChromaDB 벡터 규모 | 10만 건 가정 | 메모리 할당 |
 | 기능별 SLA | 가정 (계약서 5분, 체크리스트 30초) | 큐잉 전략 |
 
----
+## 부록
 
-## 요약
+<details>
+<summary><b>A. vLLM + LoRA 멀티 어댑터 구성</b></summary>
 
-| 항목 | 값 |
-|------|-----|
-| 비즈니스 목표 | MAU 5만 → CCU 100 |
-| **비AI 수용 범위** | **CCU ~200 (실측)** |
-| AI 동시 처리량 | [GCP 별도, 검증 필요] |
-| 주요 병목 (비AI) | DB Connection Pool (쓰기 집중 시) |
-| 확장 전략 | BE 수평 확장 → DB Replica → 관리형 전환 |
+### A.1 LoRA 어댑터 목록 (예정)
 
-**핵심 메시지:**
-> 현재 컨테이너 아키텍처로 팀 목표(MAU 5만, CCU 100)에 대해 **약 2배 여유**를 확보.
-> AI 서버는 GCP에 별도 구성되어 비AI CCU에 영향 없음.
-> AI 처리량은 별도 검증 후 확정한다.
+| 어댑터 이름 | 용도 | 파일 경로 |
+|------------|------|----------|
+| `checklist-lora` | 체크리스트 생성 | `/lora/checklist` |
+| `contract-lora` | 계약서 해설 | `/lora/contract` |
+| `risk-lora` | 리스크 검증 | `/lora/risk` |
 
+### A.2 서버 시작 옵션
+
+```bash
+docker run vllm/vllm-openai:v0.4.0 \
+  --model EleutherAI/polyglot-ko-5.8b \
+  --enable-lora \
+  --max-loras 2 \
+  --lora-modules checklist-lora=/lora/checklist \
+  --lora-modules contract-lora=/lora/contract \
+  --lora-modules risk-lora=/lora/risk
+```
+
+| 옵션 | 설명 |
+|------|------|
+| `--enable-lora` | LoRA 기능을 활성화합니다 |
+| `--max-loras` | 동시 로드 가능한 어댑터 수입니다 |
+| `--lora-modules` | 어댑터 이름=경로 매핑입니다 |
+
+### A.3 요청별 어댑터 선택
+
+```python
+from langchain_openai import ChatOpenAI
+
+# 체크리스트 생성용 어댑터
+checklist_llm = ChatOpenAI(
+    base_url="http://vllm-server:8001/v1",
+    api_key="not-needed",
+    model="checklist-lora"  # ← 어댑터 이름으로 선택
+)
+
+# 계약서 해설용 어댑터
+contract_llm = ChatOpenAI(
+    base_url="http://vllm-server:8001/v1",
+    api_key="not-needed",
+    model="contract-lora"
+)
+```
+
+### A.4 동적 어댑터 로딩
+
+서버 재시작 없이 어댑터를 추가/제거할 수 있습니다:
+
+```bash
+# 환경변수 설정
+VLLM_ALLOW_RUNTIME_LORA_UPDATING=True
+```
+
+API 엔드포인트:
+- `POST /v1/load_lora_adapter` - 어댑터를 추가합니다
+- `POST /v1/unload_lora_adapter` - 어댑터를 제거합니다
+
+### A.5 LoRA 적용 시 추가 리소스
+
+| 항목 | 증가량 |
+|------|--------|
+| GPU 메모리 | +10~20% (어댑터 수/크기에 따라 다릅니다) |
+| 디스크 | + 수십~수백 MB (어댑터당) |
+| 시작 시간 | 약간 증가합니다 |
+
+**출처:** [vLLM LoRA Adapters](https://docs.vllm.ai/en/stable/features/lora/)
+
+</details>
 

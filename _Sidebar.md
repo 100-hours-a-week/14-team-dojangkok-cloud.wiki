@@ -3,7 +3,7 @@
 <details>
 <summary>설계주차 문서</summary>
 <ul>
-<li>[[Step1 : 빅뱅 방식 수작업 배포]]</li>
+<li>[[1단계 : 빅뱅 방식 수작업 배포]]</li>
 <li>[[Step2 : CI 파이프라인 구축]]</li>
 <li>[[Step3 : CD 파이프라인 구축]]</li>
 <li>[[Step4 : Docker 컨테이너화 배포]]</li>

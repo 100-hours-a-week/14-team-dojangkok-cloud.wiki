@@ -7,8 +7,8 @@
 <li>[[2단계 : CI 파이프라인 구축]]</li>
 <li>[[3단계 : CD 파이프라인 구축]]</li>
 <li>[[Step4 : Docker 컨테이너화 배포]]</li>
-<li>[[5단계 : Kubeadm 오케스트레이션]]</li>
-<li>[[6단계 : Kubernetes(AWS ECS or EKS)기반 배포 자동화]]</li>
+<li>[[Step5 : Kubeadm 오케스트레이션]]</li>
+<li>[[Step6 : Kubernetes(AWS ECS or EKS)기반 배포 자동화]]</li>
 </ul>
 </details>
 

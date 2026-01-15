@@ -21,7 +21,7 @@
 ![DEV Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_dev_architecture3.png)
 
 ### [PRD 환경]
-![PRD Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_architecture3.png)
+![PRD Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_architecture4.png)
 
 ## 1. 현재 서비스에 컨테이너화가 필요한 이유
 

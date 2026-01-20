@@ -292,9 +292,9 @@ main ────┬────────────────────
 |---|---|---|
 | **PR 생성/업데이트** | `feat/*` → `dev` | lint, test |
 | **Push** | `dev` | lint, test, build |
-| **PR 생성/업데이트** | `dev` → `main` | lint, test, build, artifact |
-| **PR 생성/업데이트** | `hotfix/*` → `main` | lint, test, build, artifact |
-| **Push** | `main` | (필요 시) 전체 + semantic-release |
+| **PR 생성/업데이트** | `dev` → `main` | lint, test, build |
+| **PR 생성/업데이트** | `hotfix/*` → `main` | lint, test, build |
+| **Push** | `main` | artifact |
 
 > **운영 규칙(권장)**: `main`으로의 PR source는 `dev` 또는 `hotfix/*`만 허용(Branch Rule/보호 규칙으로 제한)
 
@@ -343,8 +343,8 @@ main ────┬────────────────────
    - PR만 검증하면 “통합 이후 문제”가 늦게 드러날 수 있음
 
 3. **릴리즈 관리**
-   - `main`으로 들어가는 PR(`dev → main`, `hotfix/* → main`)에서만 `artifact` 생성 → 배포 후보가 명확
-   - 모든 이벤트에서 artifact 생성 시 저장/관리 복잡도 증가
+   - `main` push 시에만 `artifact` 생성 → CD에서 사용하는 배포 후보가 명확
+   - PR 단계 artifact는 CD에서 미사용 (중복 제거)
 
 **감수할 것**
 - `feat` PR 단계에서 “배포 단위 생성(build)” 실패가 즉시 드러나지 않을 수 있음  
@@ -367,7 +367,7 @@ on:
 **핫픽스 브랜치 동작 설명**
 
 - hotfix/* → main PR은 pull_request: branches: [main] 조건에 의해 감지됨
-- 따라서 dev → main PR과 동일하게 전체 검증(lint, test, build, artifact)을 수행하도록 매트릭스에 포함
+- 따라서 dev → main PR과 동일하게 lint, test, build를 수행하도록 매트릭스에 포함 (artifact는 main push에서 생성)
 
 ### 4.3 품질 보장 대책
 
@@ -385,7 +385,7 @@ on:
 ## 릴리즈 전 확인사항
 - [ ] 신규 기능 시나리오 로컬 테스트 완료
 - [ ] 기존 기능 테스트 완료(수동)
-- [ ] CI에서 build + artifact 생성 확인
+- [ ] CI에서 lint, test, build 통과 확인
 - [ ] dev 환경에서 핵심 로그/에러 징후 수동 확인(현 단계)
 ```
 

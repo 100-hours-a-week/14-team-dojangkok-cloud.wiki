@@ -23,6 +23,7 @@
 <li>[[Backend CD 설정 가이드]]</li>
 <li>[[Frontend CI 설정 가이드]]</li>
 <li>[[Frontend CD 설정 가이드]]</li>
+<li>[[(M12‐1)LLM 서빙 조사 총정리]]</li>
 </ul>
 </details>
 

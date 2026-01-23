@@ -24,6 +24,7 @@
 <li>[[Frontend CI 설정 가이드]]</li>
 <li>[[Frontend CD 설정 가이드]]</li>
 <li>[[(M12‐1)LLM 서빙 조사 총정리]]</li>
+<li>[[AWS 인프라 (EC2, MySQL, Redis) 보안접속 가이드]]</li>
 </ul>
 </details>
 

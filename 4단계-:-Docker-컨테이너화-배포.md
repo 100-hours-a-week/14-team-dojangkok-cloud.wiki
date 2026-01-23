@@ -30,10 +30,10 @@
 ## 인프라 설계 다이어그램
 
 ### [DEV 환경]
-![DEV Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_dev_architecture3.png)
+![DEV Architecture](https://raw.githubusercontent.com/100-hours-a-week/14-team-dojangkok-cloud/refs/heads/main/wiki/design/step4/images/step4_dev_architecture.png)
 
 ### [PRD 환경]
-![PRD Architecture](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_architecture4.png)
+![PRD Architecture](https://raw.githubusercontent.com/100-hours-a-week/14-team-dojangkok-cloud/refs/heads/main/wiki/design/step4/images/step4_prd_architecture.png)
 
 ## 1. 현재 서비스에 컨테이너화가 필요한 이유
 
@@ -244,7 +244,7 @@
 ## 6. 배포 절차의 변화
 
 ### 기존 배포 (설계 1 ~ 3단계, 빅뱅배포 및 CI/CD가 적용된 인프라)
-![배포 절차 다이어그램 - 기존](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_dev_deploy.png)
+![배포 절차 다이어그램 - 기존](https://raw.githubusercontent.com/100-hours-a-week/14-team-dojangkok-cloud/refs/heads/main/wiki/design/step4/images/step4_dev_deploy.png)
 | 순서 | 이벤트 | 설명 |
 | :--- | :--- | :-- |
 | 1 | Push or PR Merge | 코드 작성자가 특정 Branch에 Push 또는 PR Merge를 수행  |
@@ -253,7 +253,7 @@
 | 4 | Run Application | 전달받은 빌드 파일을 실행. 이때 기존 애플리케이션을 종료하고 새로운 버전을 준비 및 실행하는 중에 일시적인 다운타임 발생 |
 
 ### 컨테니어화된 인프라 환경의 배포
-![배포 절차 다이어그램 - 컨테이너화](https://s3.ap-northeast-2.amazonaws.com/howard.ha-ktb-community/docs/step4_prd_deploy.png)
+![배포 절차 다이어그램 - 컨테이너화](https://raw.githubusercontent.com/100-hours-a-week/14-team-dojangkok-cloud/refs/heads/main/wiki/design/step4/images/step4_prd_deploy.png)
 ####  AWS 영역 (FE, BE)
 | 순서 | 이벤트 | 설명 |
 | :--- | :--- | :-- |

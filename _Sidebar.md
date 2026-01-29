@@ -25,7 +25,7 @@
 <li>[[Frontend CD 설정 가이드]]</li>
 <li>[[(M12‐1)LLM 서빙 조사 총정리]]</li>
 <li>[[AWS 인프라 (EC2, MySQL, Redis) 보안접속 가이드]]</li>
-<li>[[도장콕 SLI SLO 설계‐V1 릴리즈 기준]]</li>
+<li>[[[V1]도장콕 SLI SLO 설계]]</li>
 </ul>
 </details>
 
